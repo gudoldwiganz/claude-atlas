@@ -3,6 +3,9 @@
 import { scan } from '@atlas/scanner';
 import { Store, atlasHome } from '@atlas/store';
 import type { Catalog, Occurrence } from '@atlas/core';
+import { Searcher, embeddingsAvailable, type Mode } from '@atlas/search';
+import { join } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const cmd = args[0] ?? 'help';
@@ -126,6 +129,8 @@ switch (cmd) {
     }
     break;
   }
+  case 'find': find(load(), args.slice(1).filter((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1].startsWith('--') && ['k', 'mode', 'kind'].includes(all[i - 1].slice(2)))).join(' ')); break;
+  case 'eval': runEval(load()); break;
   case 'stats': stats(load()); break;
   case 'ls': ls(load()); break;
   case 'show': show(load(), args[1] ?? ''); break;
@@ -137,5 +142,67 @@ switch (cmd) {
   atlas ls [--kind skill|agent|hook|mcp|plugin] [--scope user|project|plugin|claude_ai]
            [--plugin <tên>] [--invisible] [--unused] [--used] [--warnings] [--sort used] [--long]
   atlas show <tên | /lệnh | @agent>    xem chi tiết một món
+  atlas find "<anh muốn làm gì>" [--k 10] [--mode hybrid|embed|bm25] [--kind agent]
+                                       tìm theo nhu cầu (tiếng Việt hay Anh), kèm vì sao
+  atlas eval [--file eval/gold.jsonl]  chấm 3 cách tìm trên bộ đề
   thêm --json vào mọi lệnh để lấy dữ liệu máy đọc`);
+}
+
+function searcher(cat: Catalog, quiet = false): Searcher {
+  const s = new Searcher(cat, join(atlasHome(), 'vectors.json'));
+  if (!flag('no-embed') && embeddingsAvailable()) {
+    let shown = false;
+    s.index((d, t) => { if (!quiet && !json) { process.stderr.write(`\r🧠 đang hiểu nghĩa ${d}/${t} món…`); shown = true; } });
+    if (shown) process.stderr.write('\n');
+  } else if (!quiet && !json) console.error(C.y('⚠ không có model nhúng — chỉ tìm theo chữ'));
+  return s;
+}
+
+function find(cat: Catalog, q: string) {
+  if (!q) { console.log('Gõ: atlas find "anh muốn làm gì"'); return; }
+  const s = searcher(cat);
+  const hits = s.find(q, { k: Number(opt('k') ?? 10), mode: (opt('mode') as Mode) ?? undefined, kinds: opt('kind')?.split(',') });
+  if (json) return console.log(JSON.stringify(hits.map((h) => ({ invocation: h.item.invocation ?? h.item.name, kind: h.item.kind, where: where(h.item), sim: h.sim, why: h.why, description: h.item.description })), null, 2));
+  if (!hits.length) { console.log('Không có món nào phù hợp trong tủ của anh.'); return; }
+  console.log(C.d(`\n🔎 "${q}"\n`));
+  hits.forEach((h, i) => {
+    const o = h.item;
+    console.log(`${String(i + 1).padStart(2)}. ${listIcon(o)} ${C.b(o.invocation ?? o.name)}  ${C.d(KIND_VI[o.kind] ?? o.kind)} · ${C.c(where(o))}`);
+    if (o.description) console.log(`      ${o.description.slice(0, 140)}${o.description.length > 140 ? '…' : ''}`);
+    console.log(`      ${C.d('vì sao: ' + h.why)}${h.alsoAt.length ? C.d(` · còn ${h.alsoAt.length} bản khác`) : ''}`);
+  });
+}
+
+/** Bộ đề: mỗi dòng {"q": "...", "expect": ["/skill", "@agent"...], "src": "anh|em|transcript"}. expect rỗng = phải trả "không có". */
+function runEval(cat: Catalog) {
+  const file = opt('file') ?? join(process.cwd(), 'eval', 'gold.jsonl');
+  if (!existsSync(file)) { console.log(`Chưa có bộ đề ${file}`); return; }
+  const gold = readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('//')).map((l) => JSON.parse(l));
+  const s = searcher(cat);
+  const modes: Mode[] = flag('all') ? (s.vecs ? ['bm25', 'embed', 'hybrid'] : ['bm25']) : [s.vecs ? 'embed' : 'bm25'];
+  const { embed } = { embed: null as any };
+  const rows: any[] = [];
+  for (const mode of modes) {
+    let r1 = 0, r3 = 0, r10 = 0, mrr = 0, n = 0;
+    const misses: string[] = [];
+    for (const g of gold) {
+      if (!g.expect?.length) continue;
+      n++;
+      const hits = s.find(g.q, { k: 10, mode });
+      const inv = hits.map((h) => [h.item.invocation, ...h.alsoAt.map((a) => a.invocation)].map((x) => (x ?? '').toLowerCase()));
+      const rank = inv.findIndex((alts) => g.expect.some((e: string) => alts.includes(e.toLowerCase())));
+      if (rank === 0) r1++;
+      if (rank >= 0 && rank < 3) r3++; else if (mode === modes[modes.length - 1]) misses.push(`${g.q} → mong ${g.expect.join('|')}, ra ${inv.slice(0, 3).map((a) => a[0]).join(', ')}`);
+      if (rank >= 0) { r10++; mrr += 1 / (rank + 1); }
+    }
+    const neg = gold.filter((g: any) => !g.expect?.length);
+    const negOk = neg.filter((g: any) => !s.find(g.q, { k: 1, mode }).length).length;
+    rows.push({ mode, n, top1: r1 / n, top3: r3 / n, top10: r10 / n, mrr: mrr / n, none: neg.length ? `${negOk}/${neg.length}` : '-', misses });
+  }
+  if (json) return console.log(JSON.stringify(rows, null, 2));
+  console.log(C.b(`\n📊 Chấm trên ${rows[0].n} câu (${file.split('/').pop()})\n`));
+  console.log(C.d('  cách       top-1   top-3   top-10   MRR   "không có" đúng'));
+  for (const r of rows) console.log(`  ${r.mode.padEnd(9)} ${(r.top1 * 100).toFixed(0).padStart(5)}%  ${(r.top3 * 100).toFixed(0).padStart(5)}%  ${(r.top10 * 100).toFixed(0).padStart(6)}%   ${r.mrr.toFixed(2)}   ${r.none}`);
+  const last = rows[rows.length - 1];
+  if (last.misses.length) console.log(C.y(`\n  trượt top-3 (${last.mode}):\n   `) + last.misses.join('\n   '));
 }

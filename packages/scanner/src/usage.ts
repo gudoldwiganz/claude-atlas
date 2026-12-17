@@ -75,7 +75,8 @@ export function scanTranscript(text: string): Omit<FileScan, 'size' | 'mtime'> {
           // Tên có thể chứa ':' (plugin:skill) nên tách ở ": " (hai chấm + khoảng trắng) đầu tiên.
           const body = r.slice(2);
           const cut = body.indexOf(': ');
-          const name = (cut === -1 ? body : body.slice(0, cut)).trim().toLowerCase();
+          // "gd-platformer (platformer)" → tên gọi là phần trước ngoặc.
+          const name = (cut === -1 ? body : body.slice(0, cut)).replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
           if (!name) continue;
           names.push(name);
           if (cut !== -1 && body.slice(cut + 2).trim()) withDesc.push(name);

@@ -150,3 +150,12 @@ describe('home là một project', () => {
     expect(c.occurrences.filter((o) => o.invocation === '/solo')).toHaveLength(1);
   });
 });
+
+describe('tên gọi skill = tên thư mục', () => {
+  it('frontmatter name khác thư mục → gọi theo thư mục, giữ displayName; listing "x (y)" khớp', async () => {
+    const { scanTranscript } = await import('../src/index.ts');
+    const r = scanTranscript(JSON.stringify({ type: 'attachment', timestamp: '2026-12-15T00:00:00Z', attachment: { type: 'skill_listing', content: '- gd-platformer (platformer)\n- gd-x (x): Desc here' } }));
+    expect(r.listing!.names).toEqual(['gd-platformer', 'gd-x']);
+    expect(r.listing!.withDesc).toEqual(['gd-x']);
+  });
+});

@@ -34,7 +34,10 @@ const ns = (ctx: Ctx, name: string) => (ctx.pluginName ? `${ctx.pluginName}:${na
 function makeMarkdownItem(kind: Kind, file: string, fallbackName: string, ctx: Ctx, dirForFiles?: string): Occurrence {
   const text = readText(file) ?? '';
   const fm = parseFrontmatter(text);
-  const name = str(fm.meta.name) ?? fallbackName;
+  // Skill: Claude Code gọi theo TÊN THƯ MỤC; `name` trong frontmatter chỉ là tên hiển thị (listing ghi "gd-platformer (platformer)").
+  // Agent/command/output style: dùng `name` nếu có.
+  const display = str(fm.meta.name);
+  const name = kind === 'skill' ? fallbackName : display ?? fallbackName;
   const desc = str(fm.meta.description);
   const when = str(fm.meta.when_to_use);
   const inv = kind === 'agent' ? `@${ns(ctx, name)}` : kind === 'output_style' ? name : `/${ns(ctx, name)}`;
@@ -61,7 +64,7 @@ function makeMarkdownItem(kind: Kind, file: string, fallbackName: string, ctx: C
     origin: ctx.pluginId ? undefined : gitRemote(rp),
     contentHash: contentHash(text),
     // Ngày cài ≈ lúc chỗ khai báo xuất hiện (lstat: với symlink là lúc tạo link). Chỉ là ước tính.
-    meta: { ...fm.meta, installedAt: (() => { try { return lstatSync(dirForFiles ?? file).birthtime.toISOString(); } catch { return undefined; } })() },
+    meta: { ...fm.meta, ...(kind === 'skill' && display && display !== fallbackName ? { displayName: display } : {}), outline: [...fm.body.matchAll(/^#{1,3}\s+(.+)$/gm)].map((m) => m[1].trim()).slice(0, 15), installedAt: (() => { try { return lstatSync(dirForFiles ?? file).birthtime.toISOString(); } catch { return undefined; } })() },
     tokens: { alwaysOn: estTokens(`${inv} ${listed}`), onInvoke: estTokens(fm.body), source: 'estimate' },
     files: dirForFiles ? listFiles(dirForFiles) : undefined,
     status: baseStatus(ctx, file),

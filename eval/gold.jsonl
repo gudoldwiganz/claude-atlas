@@ -1,0 +1,28 @@
+// Bộ đề Atlas. src: em = em sinh (cất riêng, KHÔNG dùng để chỉnh) · anh = câu thật của anh. expect rỗng = phải trả "không có".
+{"q":"đọc nội dung file pdf","expect":["/document-skills:pdf","/anthropic-skills:pdf","/example-skills:pdf"],"src":"em"}
+{"q":"xem video youtube rồi trả lời câu hỏi về nó","expect":["/watch:watch"],"src":"em"}
+{"q":"có bug lạ không biết nguyên nhân, test fail hoài","expect":["/superpowers:systematic-debugging","/gitnexus-debugging"],"src":"em"}
+{"q":"bàn ý tưởng trước khi làm tính năng mới","expect":["/superpowers:brainstorming","/adhd"],"src":"em"}
+{"q":"viết kế hoạch triển khai từng bước","expect":["/superpowers:writing-plans"],"src":"em"}
+{"q":"ghi buổi nói chuyện này vào second brain","expect":["/ingest"],"src":"em"}
+{"q":"tra trong brain xem mình đã ghi gì về chuyện này","expect":["/search"],"src":"em"}
+{"q":"làm file powerpoint","expect":["/document-skills:pptx","/ppt-master:ppt-master","/anthropic-skills:pptx"],"src":"em"}
+{"q":"làm bảng tính excel có công thức","expect":["/document-skills:xlsx","/anthropic-skills:xlsx"],"src":"em"}
+{"q":"thiết kế giao diện web cho đẹp, không bị nhàm","expect":["/frontend-design:frontend-design","/impeccable","/taste-skill","/design-taste-frontend"],"src":"em"}
+{"q":"thêm hiệu ứng chuyển động cho component","expect":["/animate","/choreograph","/find-animation-opportunities"],"src":"em"}
+{"q":"hiểu kiến trúc một codebase lạ","expect":["/understand-anything:understand","/gitnexus-exploring","/understand-anything:understand-onboard"],"src":"em"}
+{"q":"soát code trước khi merge tìm lỗi","expect":["/code-review","/superpowers:requesting-code-review","/studio-code-review"],"src":"em"}
+{"q":"người ta trên reddit với x đang nói gì về chủ đề này tháng qua","expect":["/last30days:last30days"],"src":"em"}
+{"q":"tạo podcast từ tài liệu bằng notebooklm","expect":["/notebooklm"],"src":"em"}
+{"q":"duyệt kế hoạch của agent trên giao diện có ghi chú","expect":["/plannotator"],"src":"em"}
+{"q":"viết test trước rồi mới code","expect":["/superpowers:test-driven-development"],"src":"em"}
+{"q":"làm game nhảy kiểu mario","expect":["/gd-platformer"],"src":"em"}
+{"q":"game nhiều người chơi trên godot","expect":["/gd-godot-multiplayer"],"src":"em"}
+{"q":"trang web bị giật nhảy bố cục khi tải","expect":["/fix-layout-shift"],"src":"em"}
+{"q":"kiểm tra trang web cho người khiếm thị dùng được","expect":["/fixing-accessibility"],"src":"em"}
+{"q":"tạo một skill mới cho claude","expect":["/superpowers:writing-skills","/skill-builder","/anthropic-skills:skill-creator","/example-skills:skill-creator"],"src":"em"}
+{"q":"vẽ biểu đồ từ dữ liệu","expect":["/dataviz"],"src":"em"}
+{"q":"agent rà bảo mật chống gian lận","expect":["@security-engineer"],"src":"em"}
+{"q":"tìm trong trí nhớ các phiên trước đã giải quyết việc này chưa","expect":["/claude-mem:mem-search"],"src":"em"}
+{"q":"đặt vé máy bay đi Đà Nẵng tuần sau","expect":[],"src":"em"}
+{"q":"nấu món phở bò","expect":[],"src":"em"}
