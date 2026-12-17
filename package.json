@@ -1,0 +1,24 @@
+{
+  "name": "claude-atlas",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Tủ đồ + người dẫn đường cho toàn bộ Claude Code đã cài",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p .",
+    "atlas": "node apps/cli/src/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
