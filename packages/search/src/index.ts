@@ -2,6 +2,7 @@
 import type { Catalog, Occurrence } from '@atlas/core';
 import { BM25 } from './bm25.ts';
 import { VectorCache, embed, available, cosine, docText, Q_PREFIX } from './embed.ts';
+import { expandQuery } from './expand.ts';
 
 export { available as embeddingsAvailable } from './embed.ts';
 export type Mode = 'hybrid' | 'embed' | 'bm25';
@@ -20,7 +21,7 @@ export interface Hit {
   why: string;
 }
 
-export interface FindOptions { k?: number; mode?: Mode; kinds?: string[]; minSim?: number }
+export interface FindOptions { k?: number; mode?: Mode; kinds?: string[]; minSim?: number; /** id món anh ghim ⭐ — được ưu tiên */ pinned?: Set<string> }
 
 /** Nhận diện loại trong câu hỏi — lọc nhẹ, không gọi AI. */
 export function kindIntent(q: string): string[] | undefined {
@@ -43,6 +44,8 @@ export class Searcher {
   items: Occurrence[];
   bm: BM25;
   vecs?: number[][];
+  /** vector thứ hai: bản tóm AI tiếng Việt (nếu có) — câu tiếng Việt khớp thẳng, không bị mô tả gốc dài làm loãng */
+  vecs2?: Array<number[] | undefined>;
   cache?: VectorCache;
   /** extra(o): văn bản bổ sung (vd tóm tắt AI tiếng Việt) để nhúng cùng. */
   extra?: (o: Occurrence) => string | undefined;
@@ -61,7 +64,12 @@ export class Searcher {
   /** Nhúng mọi món (chỉ món mới/đổi tốn thời gian). */
   index(onProgress?: (d: number, t: number) => void): boolean {
     if (!this.cache || !available()) return false;
-    this.vecs = this.cache.get(this.items.map((o) => docText(o.invocation ?? o.name, [searchText(o) || o.name, this.extra?.(o)].filter(Boolean).join(' — ').slice(0, 1800))), onProgress);
+    this.vecs = this.cache.get(this.items.map((o) => docText(o.invocation ?? o.name, searchText(o) || o.name)), onProgress);
+    const extras = this.items.map((o) => this.extra?.(o));
+    const idx = extras.map((e, i) => (e ? i : -1)).filter((i) => i >= 0);
+    const v2 = this.cache.get(idx.map((i) => docText(this.items[i].invocation ?? this.items[i].name, extras[i]!)));
+    this.vecs2 = this.items.map(() => undefined);
+    idx.forEach((i, j) => { this.vecs2![i] = v2[j]; });
     this.cache.save();
     return true;
   }
@@ -78,8 +86,8 @@ export class Searcher {
     const bmRank = new Map(bmRes.map((r, rank) => [r.i, { rank, matched: r.matched }]));
     let embRes: Array<{ i: number; sim: number }> = [];
     if (mode !== 'bm25' && this.vecs) {
-      const qv = qvec ?? embed([Q_PREFIX + query])[0];
-      embRes = this.vecs.map((v, i) => ({ i, sim: cosine(v, qv) })).filter((r) => allow(r.i)).sort((a, b) => b.sim - a.sim);
+      const qv = qvec ?? embed([Q_PREFIX + expandQuery(query)])[0];
+      embRes = this.vecs.map((v, i) => ({ i, sim: Math.max(cosine(v, qv), this.vecs2?.[i] ? cosine(this.vecs2[i]!, qv) : -1) })).filter((r) => allow(r.i)).sort((a, b) => b.sim - a.sim);
     }
     const embRank = new Map(embRes.map((r, rank) => [r.i, { rank, sim: r.sim }]));
     const minSim = opts.minSim ?? 0.3;
@@ -95,11 +103,25 @@ export class Searcher {
       const o = this.items[i];
       const why = [e ? `gần nghĩa ${Math.round(e.sim * 100)}%` : '', b?.matched.length ? `trùng chữ: ${b.matched.join(', ')}` : '',
         o.usage && (o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0)) ? `đã dùng ${o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0)} lần` : 'chưa từng dùng',
-        o.status.listing === 'name-only' ? '👻 Claude chỉ thấy tên' : o.status.listing === 'hidden' ? '👻 Claude không thấy' : '',
-        o.status.enabled === 'no' ? '⛔ đang tắt' : ''].filter(Boolean).join(' · ');
+        o.status.listing === 'hidden' ? 'Claude không thấy' : '', ''].filter(Boolean).join(' · ');
       out.push({ item: o, score: s, sim: e?.sim, matched: b?.matched ?? [], alsoAt: (this.alsoAt.get(o.key) ?? []).filter((x) => x.id !== o.id), why });
     }
-    return out.sort((a, b) => b.score - a.score).slice(0, k);
+    // Ưu tiên nhẹ món anh từng dùng (tối đa +4% điểm) — dữ kiện thật, không đoán.
+    for (const h of out) { const n = (h.item.usage?.typed ?? 0) + (h.item.usage?.auto ?? 0) + (h.item.usage?.lifetime ?? 0); if (n) h.score *= 1 + Math.min(0.04, Math.log10(1 + n) * 0.02); }
+    // Món anh ghim ⭐: ưu tiên rõ (+25%) — đây là lựa chọn của anh, không phải đoán.
+    if (opts.pinned) for (const h of out) if (opts.pinned.has(h.item.id)) h.score *= 1.25;
+    out.sort((a, b) => b.score - a.score);
+    // Gộp các bản cùng tên ngắn (vd frontend-design nằm trong 3 plugin) thành một dòng "còn N bản khác".
+    const seen = new Map<string, Hit>();
+    for (const h of [...out]) {
+      const base = `${h.item.kind === 'command' ? 'skill' : h.item.kind}:${(h.item.invocation ?? h.item.name).split(':').pop()!.replace(/^[/@]/, '').toLowerCase()}`;
+      const first = seen.get(base);
+      if (first && h.item.kind !== 'plugin') { first.alsoAt.push(h.item, ...h.alsoAt); out.splice(out.indexOf(h), 1); }
+      else seen.set(base, h);
+    }
+    // Plugin không chiếm chỗ của chính skill bên trong nó (trừ khi hỏi về plugin).
+    // Plugin là GÓI — món bên trong nó đã đại diện. Chỉ hiện plugin khi câu hỏi nói tới plugin.
+    return out.filter((h) => h.item.kind !== 'plugin' || kinds?.includes('plugin')).slice(0, k);
   }
 }
 

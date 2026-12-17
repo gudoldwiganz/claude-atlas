@@ -38,12 +38,12 @@ Atlas đọc mọi thứ đã cài, cho anh **nhìn thấy, hiểu, tìm theo nh
 | ✦ **Hiểu từng món** | AI (`claude -p` + haiku, **dùng gói Claude của anh**) viết tiếng Việt: làm gì · khi nào dùng · khi nào **không** · cách gọi · giới hạn. Quan hệ chỉ được chọn trong danh sách trích sẵn, **không bịa được** |
 | 📊 **Mức dùng thật** | Tách **anh gõ** và **Claude tự gọi**, cộng bộ đếm trọn đời của Claude Code; biểu đồ 12 tuần; phán *giữ / xem lại / bỏ / mới* |
 | 🛡️ **Soi lỗi và rủi ro** | Symlink hỏng, YAML hỏng, script hook không tồn tại, plugin bị chính sách chặn, bản bị che, trùng nội dung, quét an ninh 13 luật |
-| 🖥️ **Giao diện web** | ⌘K · Tổng quan · Thư viện (theo nguồn / phẳng) · trang chi tiết kiểu Notion · Dọn tủ |
+| 🖥️ **Giao diện web sáng** | Kiểu Linear/Notion: ⌘K chia nhóm · lối tắt theo việc (Thiết kế UI, Làm slide, Sửa lỗi…) · Thư viện · trang chi tiết kiểu Notion · Dọn tủ · ghim ⭐ món ruột |
 | 🔒 **An toàn mặc định** | Chỉ đọc. Không chạy script, không bật MCP, không chạy hook, **không lưu giá trị bí mật**. Server chỉ mở trên `127.0.0.1`, có token và CSP |
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/palette.png" alt="⌘K tìm theo nhu cầu"><br><sub><b>⌘K</b>: gõ tiếng Việt, tìm theo nghĩa, chỉ ra món đang vô hình</sub></td>
+<td width="50%"><img src="docs/screenshots/palette.png" alt="⌘K tìm theo nhu cầu"><br><sub><b>⌘K</b>: "thiết kế giao diện web đẹp" → frontend-design · impeccable · taste-skill</sub></td>
 <td width="50%"><img src="docs/screenshots/detail.png" alt="Trang chi tiết"><br><sub><b>Chi tiết</b>: cách gọi, trạng thái, mức dùng, nguồn gốc, an ninh, nội dung gốc</sub></td>
 </tr>
 <tr>

@@ -1,6 +1,6 @@
 // Hiểu từng món: tóm tắt AI (claude -p, gói Claude của anh), quan hệ chỉ chọn trong ứng viên, quét an ninh, chẩn đoán mô tả.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Catalog, Occurrence } from '@atlas/core';
 
@@ -95,7 +95,15 @@ export class KnowledgeStore {
   map: Record<string, Knowledge>;
   constructor(file: string) { this.file = file; this.map = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}; }
   get(o: Occurrence): Knowledge | undefined { const k = this.map[o.id]; return k && k.hash === o.contentHash ? k : undefined; }
-  save() { mkdirSync(dirname(this.file), { recursive: true }); writeFileSync(this.file, JSON.stringify(this.map, null, 1)); }
+  /** Gộp với bản trên đĩa trước khi ghi — hai tiến trình tóm song song không ghi đè mất kết quả của nhau. */
+  save() {
+    mkdirSync(dirname(this.file), { recursive: true });
+    const disk = existsSync(this.file) ? (() => { try { return JSON.parse(readFileSync(this.file, 'utf8')); } catch { return {}; } })() : {};
+    this.map = { ...disk, ...this.map };
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.map, null, 1));
+    renameSync(tmp, this.file);
+  }
 
   /** Tóm tắt một món bằng claude -p (cache theo hash nội dung — sửa skill thì tóm lại). */
   async enrich(o: Occurrence, cat: Catalog, model = 'haiku'): Promise<Knowledge> {

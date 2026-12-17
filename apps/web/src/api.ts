@@ -19,7 +19,7 @@ export interface CatalogRes {
   scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];
   listing?: { at?: string; total: number; withDescription: number; nameOnly: number; chars: number; source: string };
   rels: Array<{ from: string; to: string; type: string }>; contains: Array<[string, string]>;
-  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean;
+  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[];
 }
 export interface Brief { id: string; kind: string; name: string; where: string }
 export interface Knowledge { summary: string; whenToUse: string[]; whenNotToUse: string[]; howToInvoke: string; invocation: string; relations: Array<{ name: string; type: string; note: string }>; limits: string[]; model: string; at: string }
@@ -35,4 +35,5 @@ export const api = {
   find: (q: string, kind?: string) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
   enrich: (id: string) => call<Knowledge>(`/api/enrich/${id}`, { method: 'POST' }),
   scan: () => call<{ ok: boolean; n: number }>('/api/scan', { method: 'POST' }),
+  pin: (id: string) => call<{ pinned: boolean; pins: string[] }>(`/api/pin/${id}`, { method: 'POST' }),
 };

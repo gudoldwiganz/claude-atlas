@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
@@ -22,6 +22,9 @@ const store = new Store();
 let cat: Catalog = store.latest() ?? rescan(false);
 let searcher = buildSearcher();
 const knowledge = new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
+// Ghim ⭐: lựa chọn của anh, lưu riêng, không đụng cấu hình Claude Code.
+const PINS = join(atlasHome(), 'pins.json');
+const pins = new Set<string>(existsSync(PINS) ? JSON.parse(readFileSync(PINS, 'utf8')) : []);
 
 function rescan(useCli = true): Catalog {
   const c = scan({ useCli, usage: true, cacheDir: atlasHome() });
@@ -68,7 +71,7 @@ app.get('/api/catalog', (c) => c.json({
   items: cat.occurrences.map(slim),
   rels: cat.relationships.filter((r) => r.type !== 'contains').map((r) => ({ from: r.from, to: r.to, type: r.type })),
   contains: cat.relationships.filter((r) => r.type === 'contains').map((r) => [r.from, r.to]),
-  diff: store.lastDiff(), embeddings: !!searcher.vecs,
+  diff: store.lastDiff(), embeddings: !!searcher.vecs, pins: [...pins],
 }));
 
 app.get('/api/item/:id', (c) => {
@@ -91,7 +94,7 @@ app.get('/api/find', (c) => {
   const q = c.req.query('q') ?? '';
   const kind = c.req.query('kind');
   if (!q.trim()) return c.json([]);
-  const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 12), kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined });
+  const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 20), pinned: pins, kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined });
   return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, why: h.why, alsoAt: h.alsoAt.length })));
 });
 
@@ -100,6 +103,14 @@ app.post('/api/enrich/:id', async (c) => {
   if (!o) return c.json({ error: 'không thấy' }, 404);
   try { return c.json(await knowledge.enrich(o, cat)); }
   catch (e) { return c.json({ error: (e as Error).message }, 500); }
+});
+
+app.post('/api/pin/:id', (c) => {
+  const id = c.req.param('id');
+  if (!cat.occurrences.some((o) => o.id === id)) return c.json({ error: 'không thấy' }, 404);
+  pins.has(id) ? pins.delete(id) : pins.add(id);
+  writeFileSync(PINS, JSON.stringify([...pins]));
+  return c.json({ pinned: pins.has(id), pins: [...pins] });
 });
 
 app.post('/api/scan', (c) => {

@@ -78,6 +78,8 @@ function ls(cat: Catalog) {
   const p = opt('plugin'); if (p) items = items.filter((o) => o.pluginId?.startsWith(p));
   if (flag('invisible')) items = items.filter((o) => o.status.listing === 'name-only' || o.status.listing === 'hidden');
   if (flag('unused')) items = items.filter((o) => o.usage && o.usage.verdict === 'drop');
+  const only = opt('names')?.split(',').map((x) => x.trim().toLowerCase());
+  if (only) items = items.filter((o) => only.includes((o.invocation ?? '').toLowerCase()) || only.includes(o.name.toLowerCase()));
   if (flag('used')) items = items.filter((o) => o.usage && o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0) > 0);
   if (flag('warnings')) items = items.filter((o) => o.warnings.length);
   const sort = opt('sort') ?? 'name';
