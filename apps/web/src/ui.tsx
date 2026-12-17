@@ -35,6 +35,7 @@ export const KindIcon = ({ kind, size = 15 }: { kind: string; size?: number }) =
 /** Claude thấy món này thế nào trong danh sách skill thật. Luôn kèm chữ — màu không đứng một mình. */
 export const SEEN: Record<string, { label: string; short: string; color: string; bg: string }> = {
   full:        { label: 'Claude thấy đủ mô tả', short: 'Thấy rõ',  color: '#0a7550', bg: '#e8f6f0' },
+  truncated:   { label: 'Mô tả bị Claude Code cắt cụt còn vài chữ — khó tự gọi đúng lúc', short: 'Bị cắt', color: '#8f5c06', bg: '#fdf4e4' },
   'name-only': { label: 'Claude chỉ thấy tên — gần như không tự gọi', short: 'Chỉ tên', color: '#8f5c06', bg: '#fdf4e4' },
   hidden:      { label: 'Không có trong danh sách của Claude', short: 'Không thấy', color: '#a8293e', bg: '#fdecef' },
   unknown:     { label: 'Chưa rõ', short: '—', color: '#74746d', bg: 'transparent' },

@@ -109,6 +109,13 @@ export function scan(opts: ScanOptions = {}): Catalog {
   });
   // 6. Instructions
   occ.push(...scanInstructions(configDir, projects));
+  // 6b. Configuration (siêu dữ liệu): keybindings, statusLine
+  const kb = join(configDir, 'keybindings.json');
+  const kbj = readJson(kb);
+  if (kbj.ok) occ.push({ id: occurrenceId('setting', kb), kind: 'setting', name: 'keybindings.json', key: resourceKey('setting', kb), scope: 'user', path: kb,
+    meta: { entries: Array.isArray(kbj.value) ? kbj.value.length : Object.keys(kbj.value ?? {}).length }, status: { installed: 'yes', enabled: 'yes', listing: 'unknown', effective: 'yes', evidence: { installed: { source: 'file', ref: kb, confidence: 'high' } } }, warnings: [] });
+  for (const l of layers) if (l.data?.statusLine) occ.push({ id: occurrenceId('setting', l.file, 'statusLine'), kind: 'setting', name: 'statusLine', key: resourceKey('setting', `${l.file}:statusLine`), scope: l.scope, projectRoot: l.projectRoot, path: l.file, configFile: l.file,
+    meta: { type: l.data.statusLine.type, command: String(l.data.statusLine.command ?? '').slice(0, 200) }, status: { installed: 'yes', enabled: 'yes', listing: 'unknown', effective: 'yes', evidence: { installed: { source: 'settings', ref: l.file, confidence: 'high' } } }, warnings: [] });
 
   // 7. Công tắc: skillOverrides (không áp cho skill plugin marketplace) + deny
   for (const o of occ) {
@@ -135,8 +142,8 @@ export function scan(opts: ScanOptions = {}): Catalog {
   if (opts.usage !== false) {
     const u = scanUsage(configDir, claudeJson, opts.cacheDir);
     if (u.listing) {
-      const names = new Set(u.listing.names), full = new Set(u.listing.withDesc);
-      listingInfo = { at: u.listing.at, total: u.listing.names.length, withDescription: u.listing.withDesc.length, nameOnly: u.listing.names.length - u.listing.withDesc.length, chars: u.listing.chars, source: `transcript skill_listing (${u.listing.cwd ?? '?'})` };
+      const names = new Set(u.listing.names), full = new Set(u.listing.withDesc), cut = new Set(u.listing.truncated ?? []);
+      listingInfo = { at: u.listing.at, total: u.listing.names.length, withDescription: u.listing.withDesc.length - (u.listing.truncated ?? []).length, truncated: (u.listing.truncated ?? []).length, nameOnly: u.listing.names.length - u.listing.withDesc.length, chars: u.listing.chars, source: `transcript skill_listing (${u.listing.cwd ?? '?'})` };
       for (const o of occ) {
         if (o.kind !== 'skill' && o.kind !== 'command') continue;
         if (o.status.listing !== 'unknown') continue;
@@ -144,7 +151,7 @@ export function scan(opts: ScanOptions = {}): Catalog {
         // Skill cấp project chỉ nạp trong project đó: danh sách ghi ở chỗ khác thì không kết luận được.
         const sameWorld = !o.projectRoot || o.scope === 'plugin' || (u.listing.cwd ?? '').startsWith(o.projectRoot);
         if (!sameWorld && !names.has(n)) continue;
-        o.status.listing = full.has(n) ? 'full' : names.has(n) ? 'name-only' : 'hidden';
+        o.status.listing = cut.has(n) ? 'truncated' : full.has(n) ? 'full' : names.has(n) ? 'name-only' : 'hidden';
         o.status.evidence.listing = { source: 'transcript', ref: `skill_listing ${u.listing.at}`, confidence: o.scope === 'project' ? 'low' : 'medium' };
       }
     }

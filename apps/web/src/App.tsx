@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, LayoutGrid, Library as LibraryIcon, Wand2, RefreshCw, Star, X, Copy, Check, ChevronRight, CornerDownLeft,
   Paintbrush, Presentation, Bug, Gamepad2, FileText, Telescope, ShieldCheck, ShieldAlert, AlertTriangle, EyeOff,
-  Layers, Sparkles, Command, ArrowUpRight,
+  Layers, Sparkles, Command, ArrowUpRight, FolderOpen,
 } from 'lucide-react';
 import { api, type CatalogRes, type Detail, type Item } from './api';
 import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, copy, usedCount, where } from './ui';
@@ -123,7 +123,7 @@ function Overview({ cat, onOpen, ask, go }: Ctx & { go: (v: View, k?: string) =>
   const dup = cat.rels.filter((r) => r.type === 'duplicate_of').length;
   const warnN = cat.warnings.length + cat.items.filter((i) => i.warnings > 0).length;
   const L = cat.listing;
-  const usedInvisible = skills.filter((i) => usedCount(i) > 0 && i.status.listing === 'name-only').length;
+  const usedInvisible = skills.filter((i) => usedCount(i) > 0 && (i.status.listing === 'name-only' || i.status.listing === 'truncated')).length;
   const top = cat.items.filter((i) => ['skill', 'command', 'agent', 'mcp'].includes(i.kind) && usedCount(i) > 0).sort((a, b) => usedCount(b) - usedCount(a)).slice(0, 6);
   const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
@@ -142,7 +142,7 @@ function Overview({ cat, onOpen, ask, go }: Ctx & { go: (v: View, k?: string) =>
 
   return (
     <>
-      <PageHead title={<>👋 Chào anh Trí</>} sub={<>Tủ đồ có <b className="font-semibold text-ink">{cat.items.length} món</b>{L ? <>, Claude chỉ thấy rõ <b className="font-semibold text-ink">{L.withDescription}/{L.total}</b> skill</> : null}{usedInvisible ? <> và <b className="font-semibold text-ink">{usedInvisible} món anh dùng</b> đang bị giấu.</> : '.'}</>}
+      <PageHead title={<>👋 Chào anh Trí</>} sub={<>Tủ đồ có <b className="font-semibold text-ink">{cat.items.length} món</b>{L ? <>, Claude chỉ đọc được đủ mô tả của <b className="font-semibold text-ink">{L.withDescription}/{L.total}</b> skill</> : null}{usedInvisible ? <> và <b className="font-semibold text-ink">{usedInvisible} món anh dùng</b> đang bị giấu.</> : '.'}</>}
         right={<SearchPill onClick={() => ask('')} />} />
       <div className="px-8 py-7">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -176,14 +176,16 @@ function Overview({ cat, onOpen, ask, go }: Ctx & { go: (v: View, k?: string) =>
             <CardHead title="Claude thấy gì" hint="Danh sách skill thật Claude nhận" />
             {L ? (<>
               <div className="flex flex-1 items-center justify-center py-1">
-                <Donut size={196} center={`${pct(L.withDescription, L.total)}%`} sub="có mô tả" parts={[
-                  { value: L.withDescription, color: '#5cb88f', label: 'Có mô tả' },
+                <Donut size={196} center={`${pct(L.withDescription, L.total)}%`} sub="đủ mô tả" parts={[
+                  { value: L.withDescription, color: '#5cb88f', label: 'Đủ mô tả' },
+                  { value: L.truncated ?? 0, color: '#7c9cf2', label: 'Bị cắt cụt' },
                   { value: L.nameOnly, color: '#f1b95b', label: 'Chỉ tên' },
                 ]} />
               </div>
               <div className="mt-3 flex justify-center gap-4 text-[12.5px] text-ink-2">
-                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#5cb88f]" />Có mô tả {L.withDescription}</span>
-                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#f1b95b]" />Chỉ tên {L.nameOnly}</span>
+                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#5cb88f]" />Đủ {L.withDescription}</span>
+                {(L.truncated ?? 0) > 0 && <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#7c9cf2]" />Bị cắt {L.truncated}</span>}
+                {L.nameOnly > 0 && <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#f1b95b]" />Chỉ tên {L.nameOnly}</span>}
               </div>
             </>) : <p className="text-[13px] text-ink-3">Chưa đọc được danh sách thật — mở một phiên Claude Code rồi quét lại.</p>}
           </div>
@@ -236,7 +238,7 @@ function Overview({ cat, onOpen, ask, go }: Ctx & { go: (v: View, k?: string) =>
 function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; setKind: (k: string) => void }) {
   const [q, setQ] = useState('');
   const [scope, setScope] = useState('all');
-  const [group, setGroup] = useState<'source' | 'flat'>('source');
+  const [group, setGroup] = useState<'source' | 'purpose' | 'flat'>('purpose');
   const [sort, setSort] = useState<'name' | 'used'>('name');
   const items = useMemo(() => {
     const ql = q.toLowerCase();
@@ -248,12 +250,17 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
   const groups = useMemo(() => {
     if (group === 'flat') return [['', items]] as Array<[string, Item[]]>;
     const m = new Map<string, Item[]>();
+    if (group === 'purpose') {
+      const label = new Map(cat.purposes.map((p) => [p.id, p.label]));
+      for (const i of items) { const g = label.get(i.purpose ?? '') ?? 'Khác'; m.set(g, [...(m.get(g) ?? []), i]); }
+      return [...m.entries()].sort((a, b) => (a[0] === 'Khác' ? 1 : b[0] === 'Khác' ? -1 : b[1].length - a[1].length));
+    }
     for (const i of items) {
       const g = i.pluginId ? `Plugin · ${i.pluginId.replace(/@.*/, '')}` : i.projectRoot ? `Project · ${i.projectRoot.split('/').slice(-1)[0]}` : i.scope === 'claude_ai' ? 'claude.ai' : 'Của anh';
       m.set(g, [...(m.get(g) ?? []), i]);
     }
     return [...m.entries()].sort((a, b) => (a[0] === 'Của anh' ? -1 : b[0] === 'Của anh' ? 1 : a[0].localeCompare(b[0])));
-  }, [items, group]);
+  }, [items, group, cat]);
 
   return (
     <>
@@ -268,7 +275,7 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
           {[['all', 'Mọi nơi'], ['user', 'Của anh'], ['project', 'Project'], ['plugin', 'Plugin'], ['claude_ai', 'claude.ai']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <div className="ml-auto flex gap-2">
-          <Seg v={group} set={setGroup} opts={[['source', 'Theo nguồn'], ['flat', 'Phẳng']]} />
+          <Seg v={group} set={setGroup} opts={[['purpose', 'Theo mục đích'], ['source', 'Theo nguồn'], ['flat', 'Phẳng']]} />
           <Seg v={sort} set={setSort} opts={[['name', 'A–Z'], ['used', 'Dùng nhiều']]} />
         </div>
       </div>
@@ -329,8 +336,8 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
   const skills = cat.items.filter((i) => i.kind === 'skill' || i.kind === 'command');
   const byId = new Map(cat.items.map((i) => [i.id, i]));
   const groups: Array<{ id: string; title: string; why: string; tone: string; items: Item[] }> = [
-    { id: 'used-invisible', title: 'Anh có dùng, nhưng Claude chỉ thấy tên', why: 'Ưu tiên số một: trả lại mô tả cho chúng bằng cách chuyển đồ không dùng sang name-only.', tone: '#8f5c06', items: skills.filter((i) => usedCount(i) > 0 && i.status.listing === 'name-only') },
-    { id: 'unused-visible', title: 'Chưa từng dùng mà đang chiếm chỗ mô tả', why: 'Ứng viên chuyển sang name-only: vẫn gọi được bằng /tên, nhưng nhường ngân sách cho món anh cần.', tone: '#55554f', items: skills.filter((i) => usedCount(i) === 0 && i.status.listing === 'full' && i.usage?.verdict === 'drop') },
+    { id: 'used-invisible', title: 'Anh có dùng, nhưng Claude không đọc được đủ mô tả', why: 'Ưu tiên số một: trả lại mô tả cho chúng bằng cách chuyển đồ không dùng sang name-only.', tone: '#8f5c06', items: skills.filter((i) => usedCount(i) > 0 && (i.status.listing === 'name-only' || i.status.listing === 'truncated')) },
+    { id: 'unused-visible', title: 'Chưa từng dùng mà đang chiếm chỗ mô tả', why: 'Ứng viên chuyển sang name-only: vẫn gọi được bằng /tên, nhưng nhường ngân sách cho món anh cần.', tone: '#55554f', items: skills.filter((i) => usedCount(i) === 0 && (i.status.listing === 'full' || i.status.listing === 'truncated') && i.usage?.verdict === 'drop') },
     { id: 'shadowed', title: 'Bị bản khác che', why: 'Cùng tên gọi ở nơi khác; bản kia đang có hiệu lực, bản này không bao giờ được dùng.', tone: '#55554f', items: cat.items.filter((i) => i.status.effective === 'no') },
     { id: 'drop', title: 'Lâu không dùng', why: 'Không dùng quá 90 ngày, hoặc chưa từng dùng sau 14 ngày ân hạn. Không dùng ≠ vô dụng — anh quyết.', tone: '#55554f', items: skills.filter((i) => i.usage?.verdict === 'drop') },
   ];
@@ -491,7 +498,7 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
               <h3 className="mb-2 text-[14px] font-semibold">Kỹ thuật</h3>
               <dl className="grid grid-cols-[132px_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
                 {['allowed-tools', 'tools', 'model', 'argument-hint', 'event', 'matcher', 'type', 'transport', 'command', 'url', 'envKeys', 'headerKeys', 'disabledInProjects', 'authed'].filter((k) => o.meta?.[k] != null).map((k) => <><dt key={k} className="text-ink-3">{k}</dt><dd className="break-all font-mono">{typeof o.meta[k] === 'string' ? o.meta[k] : JSON.stringify(o.meta[k])}</dd></>)}
-                <dt className="text-ink-3">File</dt><dd className="break-all font-mono">{o.realPath && o.realPath !== o.path ? o.realPath : o.path}</dd>
+                <dt className="text-ink-3">File</dt><dd className="break-all font-mono">{o.realPath && o.realPath !== o.path ? o.realPath : o.path}{String(o.path).startsWith('/') && <button onClick={() => api.open(o.id)} className="ml-2 inline-flex h-6 items-center gap-1 rounded-[7px] border border-line-strong bg-white px-2 font-sans text-[11.5px] font-medium text-ink-2 hover:bg-hover"><FolderOpen size={12} />Hiện trong Finder</button>}</dd>
                 {d.files.length > 0 && <><dt className="text-ink-3">Bên trong</dt><dd className="font-mono text-ink-2">{d.files.map((f) => f.path).join(' · ')}</dd></>}
               </dl>
             </section>

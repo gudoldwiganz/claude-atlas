@@ -5,7 +5,7 @@ import { readJson } from './util.ts';
 
 export type HitKind = 'skill' | 'agent' | 'mcp' | 'hook';
 export interface Agg { typed: number; auto: number; first?: string; last?: string; weeks: Record<string, number> }
-export interface ListingSnap { at: string; cwd?: string; names: string[]; withDesc: string[]; chars: number }
+export interface ListingSnap { at: string; cwd?: string; names: string[]; withDesc: string[]; truncated: string[]; chars: number }
 interface FileScan { size: number; mtime: number; hits: Record<string, Agg>; listing?: ListingSnap; mcpTools: string[] }
 
 export interface UsageResult {
@@ -68,9 +68,10 @@ export function scanTranscript(text: string): Omit<FileScan, 'size' | 'mtime'> {
       try { d = JSON.parse(line); } catch { continue; }
       const a = d?.attachment;
       if (a?.type === 'deferred_tools_delta') for (const n of a.addedNames ?? []) if (String(n).startsWith('mcp__')) mcpTools.add(n);
-      if (a?.type === 'skill_listing' && typeof a.content === 'string') {
+      // Chỉ danh sách ĐẦY ĐỦ (isInitial) — bản cập nhật vài dòng không phản ánh toàn bộ.
+      if (a?.type === 'skill_listing' && typeof a.content === 'string' && a.isInitial !== false) {
         const rows = a.content.split('\n').filter((l: string) => l.startsWith('- '));
-        const names: string[] = [], withDesc: string[] = [];
+        const names: string[] = [], withDesc: string[] = [], truncated: string[] = [];
         for (const r of rows) {
           // Tên có thể chứa ':' (plugin:skill) nên tách ở ": " (hai chấm + khoảng trắng) đầu tiên.
           const body = r.slice(2);
@@ -79,10 +80,12 @@ export function scanTranscript(text: string): Omit<FileScan, 'size' | 'mtime'> {
           const name = (cut === -1 ? body : body.slice(0, cut)).replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
           if (!name) continue;
           names.push(name);
-          if (cut !== -1 && body.slice(cut + 2).trim()) withDesc.push(name);
+          const desc = cut !== -1 ? body.slice(cut + 2).trim() : '';
+          if (desc) withDesc.push(name);
+          if (desc.endsWith('…')) truncated.push(name);
         }
         // Chỉ giữ bản danh sách đầy đủ mới nhất (bản delta không phản ánh toàn bộ).
-        if (!listing || (ts && ts > listing.at)) listing = { at: ts ?? '', cwd: d.cwd, names, withDesc, chars: a.content.length };
+        if (!listing || (ts && ts > listing.at)) listing = { at: ts ?? '', cwd: d.cwd, names, withDesc, truncated, chars: a.content.length };
       }
     }
   }

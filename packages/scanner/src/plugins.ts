@@ -85,7 +85,14 @@ export function scanPlugin(inst: PluginInstall, enabled: Tri, warn: (w: string) 
     path: root, meta: {}, status: { installed: 'yes', enabled, listing: 'unknown', effective: 'unknown', evidence: {} }, warnings: [],
   });
 
-  const known = new Set(['name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'skills', 'commands', 'agents', 'hooks', 'mcpServers', 'outputStyles', 'lspServers']);
+  // Thành phần plugin Atlas chưa hiểu sâu (monitors, workflows, themes…): vẫn ghi nhận để không bỏ sót.
+  for (const field of ['monitors', 'workflows', 'themes']) {
+    const v = manifest[field];
+    const names = Array.isArray(v) ? v.map((x: any, i: number) => (typeof x === 'string' ? x : x?.name ?? `${field}-${i}`)) : v && typeof v === 'object' ? Object.keys(v) : typeof v === 'string' ? [v] : [];
+    for (const n of names) items.push({ id: occurrenceId('other', root, `${field}:${n}`), kind: 'other', name: `${field}: ${n}`, key: resourceKey('other', `${name}:${field}:${n}`), scope: 'plugin', pluginId: inst.key, path: root,
+      meta: { field }, status: { installed: 'yes', enabled, listing: 'unknown', effective: 'unknown', evidence: { installed: { source: 'file', ref: 'plugin.json', confidence: 'medium' } } }, warnings: [] });
+  }
+  const known = new Set(['name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'skills', 'commands', 'agents', 'hooks', 'mcpServers', 'outputStyles', 'lspServers', 'monitors', 'workflows', 'themes']);
   const plugin: Occurrence = {
     id: occurrenceId('plugin', real(root)),
     kind: 'plugin', name, key: resourceKey('plugin', inst.key), invocation: inst.key,

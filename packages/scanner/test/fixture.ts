@@ -75,7 +75,8 @@ export function buildFixture() {
     { type: 'assistant', timestamp: '2026-12-15T01:02:00Z', message: { content: [{ type: 'tool_use', id: 't2', name: 'Agent', input: { subagent_type: 'multi:sec', prompt: 'SECRET CHAT TEXT' } }] } },
     { type: 'assistant', timestamp: '2026-12-15T01:03:00Z', message: { content: [{ type: 'tool_use', id: 't3', name: 'mcp__notion__search', input: {} }] } },
     { type: 'attachment', timestamp: '2026-12-15T01:00:00Z', attachment: { type: 'hook_success', hookName: 'SessionStart:startup', hookEvent: 'SessionStart' } },
-    { type: 'attachment', timestamp: '2026-12-15T00:59:00Z', cwd: proj, attachment: { type: 'skill_listing', content: '- solo: Review Django code\n- multi:alpha: Alpha\n- quiet\n- multi:beta', skillCount: 4 } },
+    { type: 'attachment', timestamp: '2026-12-15T00:59:00Z', cwd: proj, attachment: { type: 'skill_listing', content: '- solo: Review Django code\n- multi:alpha: Alpha that is cut…\n- quiet\n- multi:beta', skillCount: 4, isInitial: true } },
+    { type: 'attachment', timestamp: '2026-12-15T02:00:00Z', attachment: { type: 'skill_listing', content: '- solo: delta only', skillCount: 1, isInitial: false } },
     { type: 'attachment', timestamp: '2026-12-15T00:59:00Z', attachment: { type: 'deferred_tools_delta', addedNames: ['mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Slack__authenticate'] } },
   ];
   w(join(cfg, 'projects/-work-app/s1.jsonl'), t.map((x) => JSON.stringify(x)).join('\n'));

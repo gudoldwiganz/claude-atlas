@@ -1,10 +1,16 @@
 // Tìm theo nhu cầu: nghĩa (EmbeddingGemma, đa ngôn ngữ) + chữ (BM25), trộn RRF. Kèm "vì sao".
 import type { Catalog, Occurrence } from '@atlas/core';
 import { BM25 } from './bm25.ts';
-import { VectorCache, embed, available, cosine, docText, Q_PREFIX } from './embed.ts';
+import { VectorCache, embed, embedWarm, available, cosine, docText, Q_PREFIX } from './embed.ts';
 import { expandQuery } from './expand.ts';
 
 export { available as embeddingsAvailable } from './embed.ts';
+
+/** Vector câu hỏi: ưu tiên model ấm (HTTP), không có thì nạp model một lần. */
+export async function queryVector(q: string): Promise<number[] | undefined> {
+  const text = Q_PREFIX + expandQuery(q);
+  return (await embedWarm([text]))?.[0] ?? (available() ? embed([text])[0] : undefined);
+}
 export type Mode = 'hybrid' | 'embed' | 'bm25';
 
 const SEARCHABLE = new Set(['skill', 'command', 'agent', 'mcp', 'plugin', 'output_style', 'hook']);
@@ -72,6 +78,20 @@ export class Searcher {
     idx.forEach((i, j) => { this.vecs2![i] = v2[j]; });
     this.cache.save();
     return true;
+  }
+
+  /** Gán mỗi món vào một MỤC ĐÍCH (theo nghĩa, không theo tên). Trả về key → id mục đích ('other' khi không đủ gần). */
+  classify(purposes: Array<{ id: string; text: string }>, minSim = 0.32): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!this.vecs || !this.cache) return out;
+    const pv = this.cache.get(purposes.map((p) => Q_PREFIX + p.text));
+    this.cache.save();
+    this.items.forEach((o, i) => {
+      let best = 'other', bs = minSim;
+      pv.forEach((v, k) => { const sim = Math.max(cosine(this.vecs![i], v), this.vecs2?.[i] ? cosine(this.vecs2[i]!, v) : -1); if (sim > bs) { bs = sim; best = purposes[k].id; } });
+      out.set(o.key, best);
+    });
+    return out;
   }
 
   find(query: string, opts: FindOptions = {}, qvec?: number[]): Hit[] {

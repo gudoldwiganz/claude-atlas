@@ -11,7 +11,9 @@ import { exec } from 'node:child_process';
 import type { Catalog, Occurrence } from '@atlas/core';
 import { scan } from '@atlas/scanner';
 import { Store, atlasHome } from '@atlas/store';
-import { Searcher, embeddingsAvailable } from '@atlas/search';
+import { Searcher, embeddingsAvailable, queryVector } from '@atlas/search';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
 import { KnowledgeStore, securityScan, describeLint } from '@atlas/intel';
 import { plan as makePlan, apply as applyPlan, undo as undoJournal, journal as readJournal, type Op, type Plan } from '@atlas/actions';
 
@@ -19,9 +21,31 @@ const PORT = Number(process.env.ATLAS_PORT ?? 4747);
 const TOKEN = randomBytes(16).toString('hex');
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
+// Model nhúng ấm: một llama-server chạy kèm server Atlas (chỉ 127.0.0.1), tắt cùng lúc.
+const EMBED_PORT = Number(process.env.ATLAS_EMBED_PORT ?? 4748);
+const MODEL = process.env.ATLAS_EMBED_MODEL || join(homedir(), '.cache/llama-embed/gemma-embed.gguf');
+if (existsSync(MODEL) && !process.env.ATLAS_EMBED_URL) {
+  const llama = spawn('llama-server', ['-m', MODEL, '--embedding', '--pooling', 'mean', '--host', '127.0.0.1', '--port', String(EMBED_PORT), '-c', '2048', '-ub', '2048', '-b', '2048', '--log-disable'], { stdio: 'ignore' });
+  llama.on('error', () => {});
+  process.env.ATLAS_EMBED_URL = `http://127.0.0.1:${EMBED_PORT}`;
+  const stop = () => { try { llama.kill(); } catch {} process.exit(0); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('exit', () => { try { llama.kill(); } catch {} });
+}
+
 const store = new Store();
 let cat: Catalog = store.latest() ?? rescan(false);
+const PURPOSES = [
+  { id: 'ui', label: 'Thiết kế giao diện', text: 'UI design, frontend, visual design, CSS, components, animation, accessibility, design systems' },
+  { id: 'docs', label: 'Tài liệu & trình chiếu', text: 'documents, PDF, Word, Excel spreadsheets, PowerPoint slides, presentations, writing' },
+  { id: 'code', label: 'Code & sửa lỗi', text: 'coding, debugging, testing, code review, refactoring, git, software architecture' },
+  { id: 'plan', label: 'Kế hoạch & quy trình', text: 'planning, brainstorming, implementation plans, workflow, task management, orchestrating agents' },
+  { id: 'research', label: 'Nghiên cứu & web', text: 'research, web search, browsing websites, summarizing sources, watching videos, data analysis' },
+  { id: 'game', label: 'Làm game', text: 'game development, Godot, Unity, Unreal, Roblox, game design, levels, gameplay' },
+  { id: 'brain', label: 'Ghi nhớ & tri thức', text: 'memory, notes, knowledge base, second brain, ingest, recall past sessions' },
+  { id: 'ops', label: 'Hệ thống & tích hợp', text: 'integrations, MCP servers, deployment, automation, hooks, configuration, security, plugins' },
+];
 let searcher = buildSearcher();
+let purposeOf = searcher.classify(PURPOSES);
 const knowledge = new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
 // Ghim ⭐: lựa chọn của anh, lưu riêng, không đụng cấu hình Claude Code.
 const PINS = join(atlasHome(), 'pins.json');
@@ -43,7 +67,7 @@ const slim = (o: Occurrence) => ({
   id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
   usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
-  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, version: o.version, hasKnowledge: !!knowledge.get(o),
+  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o),
 });
 
 /** Đọc nội dung gốc — chỉ những file thuộc catalog (không có đường đọc file tuỳ ý). */
@@ -72,7 +96,7 @@ app.get('/api/catalog', (c) => c.json({
   items: cat.occurrences.map(slim),
   rels: cat.relationships.filter((r) => r.type !== 'contains').map((r) => ({ from: r.from, to: r.to, type: r.type })),
   contains: cat.relationships.filter((r) => r.type === 'contains').map((r) => [r.from, r.to]),
-  diff: store.lastDiff(), embeddings: !!searcher.vecs, pins: [...pins],
+  diff: store.lastDiff(), embeddings: !!searcher.vecs, pins: [...pins], purposes: PURPOSES.map(({ id, label }) => ({ id, label })),
 }));
 
 app.get('/api/item/:id', (c) => {
@@ -91,11 +115,12 @@ app.get('/api/item/:id', (c) => {
   });
 });
 
-app.get('/api/find', (c) => {
+app.get('/api/find', async (c) => {
   const q = c.req.query('q') ?? '';
   const kind = c.req.query('kind');
   if (!q.trim()) return c.json([]);
-  const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 20), pinned: pins, kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined });
+  const qv = await queryVector(q);
+  const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 20), pinned: pins, kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined }, qv);
   return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, why: h.why, alsoAt: h.alsoAt.length })));
 });
 
@@ -104,6 +129,14 @@ app.post('/api/enrich/:id', async (c) => {
   if (!o) return c.json({ error: 'không thấy' }, 404);
   try { return c.json(await knowledge.enrich(o, cat)); }
   catch (e) { return c.json({ error: (e as Error).message }, 500); }
+});
+
+// Mở file trong Finder — chỉ đường dẫn của món có trong catalog (không có đường mở file tuỳ ý).
+app.post('/api/open/:id', (c) => {
+  const o = cat.occurrences.find((x) => x.id === c.req.param('id'));
+  if (!o || !o.path.startsWith('/') || !existsSync(o.path)) return c.json({ error: 'không có file để mở' }, 404);
+  exec(`open -R ${JSON.stringify(o.realPath && existsSync(o.realPath) ? o.realPath : o.path)}`);
+  return c.json({ ok: true });
 });
 
 app.post('/api/pin/:id', (c) => {
@@ -148,6 +181,7 @@ app.post('/api/undo/:id', (c) => {
 app.post('/api/scan', (c) => {
   cat = rescan(true);
   searcher = buildSearcher();
+  purposeOf = searcher.classify(PURPOSES);
   return c.json({ ok: true, n: cat.occurrences.length, diff: store.lastDiff() });
 });
 

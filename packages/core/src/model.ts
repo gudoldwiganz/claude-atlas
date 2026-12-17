@@ -20,7 +20,8 @@ export interface Evidence {
 }
 
 /** Danh sách skill Claude thật sự nhận: có mô tả / chỉ tên / bị ẩn. */
-export type Listing = 'full' | 'name-only' | 'hidden' | 'unknown';
+/** full = đủ mô tả · truncated = mô tả bị cắt cụt (Claude Code từ 12/2026 cắt còn vài chữ kèm '…') · name-only · hidden */
+export type Listing = 'full' | 'truncated' | 'name-only' | 'hidden' | 'unknown';
 
 export interface Status {
   installed: Tri;
@@ -99,5 +100,5 @@ export interface Catalog {
   relationships: Relationship[];
   /** cảnh báo cấp toàn bộ lần quét (file hỏng, thiếu quyền…) */
   warnings: string[];
-  listing?: { at?: string; total: number; withDescription: number; nameOnly: number; chars: number; source: string };
+  listing?: { at?: string; total: number; withDescription: number; truncated: number; nameOnly: number; chars: number; source: string };
 }

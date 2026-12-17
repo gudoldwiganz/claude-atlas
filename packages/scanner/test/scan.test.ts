@@ -112,7 +112,8 @@ describe('mức dùng + danh sách thật', () => {
     expect(one('/solo', 'user').status.listing).toBe('full');
     expect(one('/multi:beta').status.listing).toBe('name-only');
     expect(one('/custom:gamma').status.listing).toBe('hidden');
-    expect(cat.listing).toMatchObject({ total: 4, withDescription: 2, nameOnly: 2 });
+    expect(one('/multi:alpha').status.listing).toBe('truncated');
+    expect(cat.listing).toMatchObject({ total: 4, withDescription: 1, truncated: 1, nameOnly: 2 });
   });
   it('connector claude.ai thấy từ transcript, biết chưa đăng nhập', () => {
     const slack = cat.occurrences.find((o) => o.scope === 'claude_ai' && /Slack/.test(o.name))!;

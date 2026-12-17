@@ -12,14 +12,14 @@ export interface Item {
   id: string; kind: Kind; name: string; invocation: string; description?: string; scope: string; pluginId?: string; projectRoot?: string;
   status: { enabled: string; effective: string; listing: string };
   usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
-  tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; version?: string; hasKnowledge: boolean;
+  tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; purpose?: string; version?: string; hasKnowledge: boolean;
   sim?: number; why?: string; alsoAt?: number;
 }
 export interface CatalogRes {
   scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];
-  listing?: { at?: string; total: number; withDescription: number; nameOnly: number; chars: number; source: string };
+  listing?: { at?: string; total: number; withDescription: number; truncated?: number; nameOnly: number; chars: number; source: string };
   rels: Array<{ from: string; to: string; type: string }>; contains: Array<[string, string]>;
-  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[];
+  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[]; purposes: Array<{ id: string; label: string }>;
 }
 export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off' } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
 export interface PlanRes { id: string; ops: Op[]; warnings: string[]; cli: string[]; files: Array<{ file: string; diff: string[] }> }
@@ -42,5 +42,6 @@ export const api = {
   apply: (id: string) => call<{ journalId: string; written: string[]; cli: Array<{ cmd: string; ok: boolean; out: string }> }>(`/api/apply/${id}`, { method: 'POST' }),
   journal: () => call<JournalEntry[]>('/api/journal'),
   undo: (id: string) => call<{ restored: string[]; mode: Record<string, string> }>(`/api/undo/${id}`, { method: 'POST' }),
+  open: (id: string) => call<{ ok: boolean }>(`/api/open/${id}`, { method: 'POST' }),
   pin: (id: string) => call<{ pinned: boolean; pins: string[] }>(`/api/pin/${id}`, { method: 'POST' }),
 };

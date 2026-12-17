@@ -15,6 +15,21 @@ export const docText = (title: string, text: string) => `title: ${title} | text:
 const CTRL = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/g;
 const BATCH = 200;
 
+/** Model ấm: llama-server chạy nền (server Atlas bật lúc khởi động). Có thì gọi HTTP, khỏi nạp model mỗi lần (~1,2 s → ~50 ms). */
+export const WARM_URL = () => process.env.ATLAS_EMBED_URL;
+
+export async function embedWarm(lines: string[]): Promise<number[][] | undefined> {
+  const url = WARM_URL();
+  if (!url) return undefined;
+  try {
+    const r = await fetch(`${url}/embedding`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: lines.map((l) => l.replace(CTRL, ' ')) }), signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return undefined;
+    const j: any = await r.json();
+    const arr = Array.isArray(j) ? j : [j];
+    return arr.map((x: any) => { const v = Array.isArray(x.embedding?.[0]) ? x.embedding[0] : x.embedding; const n = Math.hypot(...v) || 1; return v.map((y: number) => y / n); });
+  } catch { return undefined; }
+}
+
 export function available(): boolean {
   if (!existsSync(MODEL)) return false;
   const r = spawnSync('which', [BIN], { encoding: 'utf8' });

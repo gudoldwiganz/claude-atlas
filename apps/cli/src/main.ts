@@ -5,7 +5,7 @@ import { Store, atlasHome } from '@atlas/store';
 import type { Catalog, Occurrence } from '@atlas/core';
 import { Searcher, embeddingsAvailable, type Mode } from '@atlas/search';
 import { join } from 'node:path';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { KnowledgeStore } from '@atlas/intel';
@@ -36,7 +36,7 @@ function doScan(st = new Store()) {
 
 const KIND_VI: Record<string, string> = { skill: 'skill', command: 'command', agent: 'agent', hook: 'hook', mcp: 'MCP', plugin: 'plugin', output_style: 'output style', lsp: 'LSP', instruction: 'CLAUDE.md', rule: 'rule' };
 const where = (o: Occurrence) => o.pluginId ? `plugin ${o.pluginId}` : o.scope === 'project' || o.scope === 'local' ? `${o.scope} ${o.projectRoot?.split('/').slice(-2).join('/')}` : o.scope;
-const listIcon = (o: Occurrence) => ({ full: C.g('●'), 'name-only': C.y('◐'), hidden: C.r('○'), unknown: C.d('·') })[o.status.listing];
+const listIcon = (o: Occurrence) => ({ full: C.g('●'), truncated: C.y('◑'), 'name-only': C.y('◐'), hidden: C.r('○'), unknown: C.d('·') })[o.status.listing];
 
 function stats(cat: Catalog) {
   const by = (pred: (o: Occurrence) => boolean) => cat.occurrences.filter(pred).length;
@@ -65,7 +65,7 @@ function stats(cat: Catalog) {
   if (cat.listing) {
     const L = cat.listing;
     console.log(`\n  ${C.b('👻 Claude thấy gì')} ${C.d(`(danh sách thật ${L.at?.slice(0, 16).replace('T', ' ')} · ${L.chars.toLocaleString('vi-VN')} ký tự)`)}`);
-    console.log(`     ${L.total} skill trong danh sách · ${C.g(L.withDescription + ' có mô tả')} · ${C.y(L.nameOnly + ' chỉ còn tên')} (${Math.round((L.nameOnly / L.total) * 100)}% vô hình)`);
+    console.log(`     ${L.total} skill trong danh sách · ${C.g(L.withDescription + ' đủ mô tả')} · ${C.y((L.truncated ?? 0) + ' bị cắt cụt')} · ${C.y(L.nameOnly + ' chỉ còn tên')} (${Math.round((((L.truncated ?? 0) + L.nameOnly) / L.total) * 100)}% Claude không đọc được đủ)`);
   }
   console.log(`\n  skill + command: ${summary.skills.total} · từng dùng ${C.g(String(summary.skills.usedEver))} · chưa từng ${C.y(String(summary.skills.neverUsed))}`);
   console.log(`  bị bản khác che: ${summary.shadowed} · trùng nội dung: ${summary.duplicates} · cảnh báo: ${summary.warnings}\n`);
@@ -142,6 +142,7 @@ switch (cmd) {
     break;
   }
   case 'enrich': await enrich(load()); break;
+  case 'export': exportCatalog(load()); break;
   case 'stats': stats(load()); break;
   case 'ls': ls(load()); break;
   case 'show': show(load(), args[1] ?? ''); break;
@@ -157,6 +158,7 @@ switch (cmd) {
                                        tìm theo nhu cầu (tiếng Việt hay Anh), kèm vì sao
   atlas eval [--all] [--file …]        chấm cách tìm trên bộ đề (--all: so cả 3 cách)
   atlas serve [--no-open]              mở giao diện web ở http://127.0.0.1:4747 (chỉ trên máy)
+  atlas export [--json] [--out file]   xuất cả tủ đồ ra Markdown (hoặc JSON) — kèm tóm tắt AI nếu có
   atlas enrich [--limit 20] [--used]   nhờ AI (claude -p haiku) tóm tắt từng món bằng tiếng Việt
   thêm --json vào mọi lệnh để lấy dữ liệu máy đọc`);
 }
@@ -243,4 +245,28 @@ function aiText(o: Occurrence) {
   const k = (globalThis as any).__atlasKS ??= new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
   const x = k.get(o);
   return x ? `${x.summary} ${x.whenToUse.join('. ')}` : undefined;
+}
+
+/** Xuất tủ đồ: Markdown gom theo loại (tên gọi · nơi · mức dùng · Claude thấy · mô tả / tóm tắt AI). */
+function exportCatalog(cat: Catalog) {
+  const ks = new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
+  if (json) { const out = JSON.stringify({ ...cat, knowledge: Object.fromEntries(cat.occurrences.map((o) => [o.id, ks.get(o)]).filter(([, k]) => k)) }, null, 2); return emit(out); }
+  const order = ['skill', 'command', 'agent', 'mcp', 'hook', 'plugin', 'output_style', 'instruction', 'rule', 'setting', 'lsp', 'other'];
+  const lines = [`# Tủ đồ Claude Code — xuất ${new Date(cat.scannedAt).toLocaleString('vi-VN')}`, '', `${cat.occurrences.length} món${cat.listing ? ` · Claude thấy rõ ${cat.listing.withDescription}/${cat.listing.total} skill` : ''}`, ''];
+  for (const k of order) {
+    const list = cat.occurrences.filter((o) => o.kind === k).sort((a, b) => (a.invocation ?? a.name).localeCompare(b.invocation ?? b.name));
+    if (!list.length) continue;
+    lines.push(`## ${KIND_VI[k] ?? k} (${list.length})`, '', '| Tên gọi | Nơi | Đã dùng | Claude thấy | Làm gì |', '|---|---|---|---|---|');
+    for (const o of list) {
+      const n = o.usage ? o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0) : 0;
+      const what = (ks.get(o)?.summary ?? o.description ?? '').replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 220);
+      lines.push(`| \`${o.invocation ?? o.name}\` | ${where(o)} | ${n || '—'} | ${o.status.listing === 'unknown' ? '—' : o.status.listing} | ${what} |`);
+    }
+    lines.push('');
+  }
+  emit(lines.join('\n'));
+}
+function emit(text: string) {
+  const out = opt('out');
+  if (out) { writeFileSync(out, text); console.log(`✓ Đã xuất ${out}`); } else console.log(text);
 }
