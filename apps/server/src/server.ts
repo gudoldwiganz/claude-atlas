@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// Atlas server: API + giao diện web. CHỈ mở trên 127.0.0.1, có token cục bộ, CSP chặt (claude-dashboard · GPT §11).
+import { Hono } from 'hono';
+import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, existsSync } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { exec } from 'node:child_process';
+import type { Catalog, Occurrence } from '@atlas/core';
+import { scan } from '@atlas/scanner';
+import { Store, atlasHome } from '@atlas/store';
+import { Searcher, embeddingsAvailable } from '@atlas/search';
+import { KnowledgeStore, securityScan, describeLint } from '@atlas/intel';
+
+const PORT = Number(process.env.ATLAS_PORT ?? 4747);
+const TOKEN = randomBytes(16).toString('hex');
+const WEB = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+
+const store = new Store();
+let cat: Catalog = store.latest() ?? rescan(false);
+let searcher = buildSearcher();
+const knowledge = new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
+
+function rescan(useCli = true): Catalog {
+  const c = scan({ useCli, usage: true, cacheDir: atlasHome() });
+  store.save(c);
+  return c;
+}
+function buildSearcher() {
+  const s = new Searcher(cat, join(atlasHome(), 'vectors.json'), aiText);
+  if (embeddingsAvailable()) s.index();
+  return s;
+}
+
+/** Bản gọn cho danh sách (không kéo cả meta). */
+const slim = (o: Occurrence) => ({
+  id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
+  scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
+  usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict } : undefined,
+  tokens: o.tokens, warnings: o.warnings.length, version: o.version, hasKnowledge: !!knowledge.get(o),
+});
+
+/** Đọc nội dung gốc — chỉ những file thuộc catalog (không có đường đọc file tuỳ ý). */
+function bodyOf(o: Occurrence): string | undefined {
+  const f = o.kind === 'skill' ? join(o.path, 'SKILL.md') : o.kind === 'plugin' ? join(o.path, '.claude-plugin', 'plugin.json') : o.path;
+  if (!existsSync(f) || o.kind === 'mcp' || o.kind === 'hook') return undefined;
+  try { return readFileSync(f, 'utf8').slice(0, 60000); } catch { return undefined; }
+}
+
+const app = new Hono();
+
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Frame-Options', 'DENY');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'");
+});
+// Mọi /api đều cần token (chặn trang web lạ gọi vào localhost).
+app.use('/api/*', async (c, next) => {
+  if (c.req.header('x-atlas-token') !== TOKEN) return c.json({ error: 'token sai' }, 401);
+  await next();
+});
+
+app.get('/api/catalog', (c) => c.json({
+  scannedAt: cat.scannedAt, claudeVersion: cat.claudeVersion, listing: cat.listing, warnings: cat.warnings,
+  items: cat.occurrences.map(slim),
+  rels: cat.relationships.filter((r) => r.type !== 'contains').map((r) => ({ from: r.from, to: r.to, type: r.type })),
+  contains: cat.relationships.filter((r) => r.type === 'contains').map((r) => [r.from, r.to]),
+  diff: store.lastDiff(), embeddings: !!searcher.vecs,
+}));
+
+app.get('/api/item/:id', (c) => {
+  const o = cat.occurrences.find((x) => x.id === c.req.param('id'));
+  if (!o) return c.json({ error: 'không thấy' }, 404);
+  const body = bodyOf(o);
+  const rel = cat.relationships.filter((r) => r.from === o.id || r.to === o.id);
+  const ref = (id: string) => { const x = cat.occurrences.find((y) => y.id === id); return x ? slim(x) : { id }; };
+  return c.json({
+    item: o, body,
+    knowledge: knowledge.get(o),
+    security: body ? securityScan(body) : undefined,
+    lint: o.kind === 'skill' || o.kind === 'agent' || o.kind === 'command' ? describeLint(o) : [],
+    relations: rel.map((r) => ({ type: r.type, dir: r.from === o.id ? 'out' : 'in', other: ref(r.from === o.id ? r.to : r.from) })),
+    files: o.files?.map((f) => ({ path: f })) ?? [],
+  });
+});
+
+app.get('/api/find', (c) => {
+  const q = c.req.query('q') ?? '';
+  const kind = c.req.query('kind');
+  if (!q.trim()) return c.json([]);
+  const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 12), kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined });
+  return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, why: h.why, alsoAt: h.alsoAt.length })));
+});
+
+app.post('/api/enrich/:id', async (c) => {
+  const o = cat.occurrences.find((x) => x.id === c.req.param('id'));
+  if (!o) return c.json({ error: 'không thấy' }, 404);
+  try { return c.json(await knowledge.enrich(o, cat)); }
+  catch (e) { return c.json({ error: (e as Error).message }, 500); }
+});
+
+app.post('/api/scan', (c) => {
+  cat = rescan(true);
+  searcher = buildSearcher();
+  return c.json({ ok: true, n: cat.occurrences.length, diff: store.lastDiff() });
+});
+
+// Giao diện: chèn token vào index.html (chỉ trang của chính Atlas đọc được).
+app.get('/', (c) => {
+  const f = join(WEB, 'index.html');
+  if (!existsSync(f)) return c.text('Chưa build giao diện: npm run build -w @atlas/web', 500);
+  return c.html(readFileSync(f, 'utf8').replace('</head>', `<meta name="atlas-token" content="${TOKEN}"></head>`));
+});
+app.use('/*', serveStatic({ root: relative(process.cwd(), WEB) }));
+
+serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => {
+  const url = `http://127.0.0.1:${PORT}`;
+  console.log(`🧭 Claude Atlas đang chạy: ${url}  (chỉ trên máy này · ${cat.occurrences.length} món)`);
+  if (!process.argv.includes('--no-open')) exec(`open ${url}`);
+});
+
+function aiText(o: Occurrence) {
+  const k = (globalThis as any).__atlasKS ??= new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
+  const x = k.get(o);
+  return x ? `${x.summary} ${x.whenToUse.join('. ')}` : undefined;
+}

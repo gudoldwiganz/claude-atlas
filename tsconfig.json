@@ -9,7 +9,17 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["packages/*/src", "apps/*/src", "packages/*/test", "apps/*/test"]
+  "include": [
+    "packages/*/src",
+    "apps/*/src",
+    "packages/*/test",
+    "apps/*/test"
+  ],
+  "exclude": [
+    "apps/web"
+  ]
 }

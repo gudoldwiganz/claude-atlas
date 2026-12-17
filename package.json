@@ -14,11 +14,15 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
-    "atlas": "node apps/cli/src/main.ts"
+    "atlas": "node apps/cli/src/main.ts",
+    "serve": "node apps/server/src/server.ts",
+    "build:web": "npm run build -w @atlas/web",
+    "scan": "node apps/cli/src/main.ts scan"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "license": "MIT"
 }

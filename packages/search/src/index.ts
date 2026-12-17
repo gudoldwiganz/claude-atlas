@@ -44,13 +44,16 @@ export class Searcher {
   bm: BM25;
   vecs?: number[][];
   cache?: VectorCache;
-  constructor(cat: Catalog, cacheFile?: string) {
+  /** extra(o): văn bản bổ sung (vd tóm tắt AI tiếng Việt) để nhúng cùng. */
+  extra?: (o: Occurrence) => string | undefined;
+  constructor(cat: Catalog, cacheFile?: string, extra?: (o: Occurrence) => string | undefined) {
+    this.extra = extra;
     // Gom theo khoá: mỗi tài nguyên một dòng, bản đại diện = bản đang có hiệu lực.
     const byKey = new Map<string, Occurrence[]>();
     for (const o of cat.occurrences) if (SEARCHABLE.has(o.kind)) byKey.set(o.key, [...(byKey.get(o.key) ?? []), o]);
     this.items = [...byKey.values()].map((g) => [...g].sort((a, b) => score(b) - score(a))[0]);
     this.alsoAt = new Map([...byKey.values()].map((g) => [g[0].key, g]));
-    this.bm = new BM25(this.items.map((o) => `${o.invocation ?? o.name} ${o.name} ${o.name} ${o.pluginId ?? ''} ${searchText(o)}`));
+    this.bm = new BM25(this.items.map((o) => `${o.invocation ?? o.name} ${o.name} ${o.name} ${o.pluginId ?? ''} ${searchText(o)} ${this.extra?.(o) ?? ''}`));
     if (cacheFile) this.cache = new VectorCache(cacheFile);
   }
   alsoAt: Map<string, Occurrence[]>;
@@ -58,7 +61,7 @@ export class Searcher {
   /** Nhúng mọi món (chỉ món mới/đổi tốn thời gian). */
   index(onProgress?: (d: number, t: number) => void): boolean {
     if (!this.cache || !available()) return false;
-    this.vecs = this.cache.get(this.items.map((o) => docText(o.invocation ?? o.name, searchText(o) || o.name)), onProgress);
+    this.vecs = this.cache.get(this.items.map((o) => docText(o.invocation ?? o.name, [searchText(o) || o.name, this.extra?.(o)].filter(Boolean).join(' — ').slice(0, 1800))), onProgress);
     this.cache.save();
     return true;
   }

@@ -6,6 +6,9 @@ import type { Catalog, Occurrence } from '@atlas/core';
 import { Searcher, embeddingsAvailable, type Mode } from '@atlas/search';
 import { join } from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { KnowledgeStore } from '@atlas/intel';
 
 const args = process.argv.slice(2);
 const cmd = args[0] ?? 'help';
@@ -131,6 +134,12 @@ switch (cmd) {
   }
   case 'find': find(load(), args.slice(1).filter((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1].startsWith('--') && ['k', 'mode', 'kind'].includes(all[i - 1].slice(2)))).join(' ')); break;
   case 'eval': runEval(load()); break;
+  case 'serve': case 'web': {
+    const srv = join(fileURLToPath(new URL('.', import.meta.url)), '../../server/src/server.ts');
+    spawn(process.execPath, [srv, ...args.slice(1)], { stdio: 'inherit' });
+    break;
+  }
+  case 'enrich': await enrich(load()); break;
   case 'stats': stats(load()); break;
   case 'ls': ls(load()); break;
   case 'show': show(load(), args[1] ?? ''); break;
@@ -144,12 +153,14 @@ switch (cmd) {
   atlas show <tên | /lệnh | @agent>    xem chi tiết một món
   atlas find "<anh muốn làm gì>" [--k 10] [--mode hybrid|embed|bm25] [--kind agent]
                                        tìm theo nhu cầu (tiếng Việt hay Anh), kèm vì sao
-  atlas eval [--file eval/gold.jsonl]  chấm 3 cách tìm trên bộ đề
+  atlas eval [--all] [--file …]        chấm cách tìm trên bộ đề (--all: so cả 3 cách)
+  atlas serve [--no-open]              mở giao diện web ở http://127.0.0.1:4747 (chỉ trên máy)
+  atlas enrich [--limit 20] [--used]   nhờ AI (claude -p haiku) tóm tắt từng món bằng tiếng Việt
   thêm --json vào mọi lệnh để lấy dữ liệu máy đọc`);
 }
 
 function searcher(cat: Catalog, quiet = false): Searcher {
-  const s = new Searcher(cat, join(atlasHome(), 'vectors.json'));
+  const s = new Searcher(cat, join(atlasHome(), 'vectors.json'), aiText);
   if (!flag('no-embed') && embeddingsAvailable()) {
     let shown = false;
     s.index((d, t) => { if (!quiet && !json) { process.stderr.write(`\r🧠 đang hiểu nghĩa ${d}/${t} món…`); shown = true; } });
@@ -205,4 +216,29 @@ function runEval(cat: Catalog) {
   for (const r of rows) console.log(`  ${r.mode.padEnd(9)} ${(r.top1 * 100).toFixed(0).padStart(5)}%  ${(r.top3 * 100).toFixed(0).padStart(5)}%  ${(r.top10 * 100).toFixed(0).padStart(6)}%   ${r.mrr.toFixed(2)}   ${r.none}`);
   const last = rows[rows.length - 1];
   if (last.misses.length) console.log(C.y(`\n  trượt top-3 (${last.mode}):\n   `) + last.misses.join('\n   '));
+}
+
+/** Tóm tắt AI hàng loạt: mặc định ưu tiên món đang dùng; chạy song song 3; đã có thì bỏ qua (cache theo hash). */
+async function enrich(cat: Catalog) {
+  const ks = new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
+  let items = cat.occurrences.filter((o) => (o.kind === 'skill' || o.kind === 'agent' || o.kind === 'command') && !ks.get(o));
+  if (flag('used')) items = items.filter((o) => o.usage && o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0) > 0);
+  items.sort((a, b) => ((b.usage?.lifetime ?? 0) + (b.usage?.auto ?? 0)) - ((a.usage?.lifetime ?? 0) + (a.usage?.auto ?? 0)));
+  items = items.slice(0, Number(opt('limit') ?? 20));
+  console.log(`✦ Tóm tắt ${items.length} món bằng claude -p (haiku), ~10 giây/món, chạy song song 3…`);
+  let done = 0, fail = 0;
+  const queue = [...items];
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let o = queue.shift(); o; o = queue.shift()) {
+      try { await ks.enrich(o, cat); done++; process.stdout.write(`  ✓ ${o.invocation}\n`); }
+      catch (e) { fail++; process.stdout.write(C.y(`  ✗ ${o.invocation}: ${(e as Error).message.slice(0, 80)}\n`)); }
+    }
+  }));
+  console.log(`Xong: ${done} món${fail ? `, lỗi ${fail}` : ''}. Xem trong giao diện (atlas serve) hoặc atlas show <tên>.`);
+}
+
+function aiText(o: Occurrence) {
+  const k = (globalThis as any).__atlasKS ??= new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
+  const x = k.get(o);
+  return x ? `${x.summary} ${x.whenToUse.join('. ')}` : undefined;
 }

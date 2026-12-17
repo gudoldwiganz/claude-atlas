@@ -1,0 +1,38 @@
+const token = () => document.querySelector<HTMLMetaElement>('meta[name="atlas-token"]')?.content ?? '';
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(path, { ...init, headers: { 'x-atlas-token': token(), ...(init?.headers ?? {}) } });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j?.error ?? r.statusText);
+  return j as T;
+}
+
+export type Kind = 'skill' | 'command' | 'agent' | 'hook' | 'mcp' | 'plugin' | 'output_style' | 'lsp' | 'instruction' | 'rule';
+export interface Item {
+  id: string; kind: Kind; name: string; invocation: string; description?: string; scope: string; pluginId?: string; projectRoot?: string;
+  status: { enabled: string; effective: string; listing: string };
+  usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string };
+  tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; version?: string; hasKnowledge: boolean;
+  sim?: number; why?: string; alsoAt?: number;
+}
+export interface CatalogRes {
+  scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];
+  listing?: { at?: string; total: number; withDescription: number; nameOnly: number; chars: number; source: string };
+  rels: Array<{ from: string; to: string; type: string }>; contains: Array<[string, string]>;
+  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean;
+}
+export interface Brief { id: string; kind: string; name: string; where: string }
+export interface Knowledge { summary: string; whenToUse: string[]; whenNotToUse: string[]; howToInvoke: string; invocation: string; relations: Array<{ name: string; type: string; note: string }>; limits: string[]; model: string; at: string }
+export interface Detail {
+  item: any; body?: string; knowledge?: Knowledge;
+  security?: { verdict: 'PASS' | 'REVIEW' | 'RISK'; findings: Array<{ rule: string; level: string; line: number; text: string }> };
+  lint: string[]; relations: Array<{ type: string; dir: 'in' | 'out'; other: Item }>; files: Array<{ path: string }>;
+}
+
+export const api = {
+  catalog: () => call<CatalogRes>('/api/catalog'),
+  item: (id: string) => call<Detail>(`/api/item/${id}`),
+  find: (q: string, kind?: string) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
+  enrich: (id: string) => call<Knowledge>(`/api/enrich/${id}`, { method: 'POST' }),
+  scan: () => call<{ ok: boolean; n: number }>('/api/scan', { method: 'POST' }),
+};

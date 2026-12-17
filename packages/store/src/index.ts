@@ -63,7 +63,16 @@ export class Store {
       this.db.exec('COMMIT');
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
     writeFileSync(join(this.dir, 'catalog.json'), JSON.stringify(cat));
+    // Feed "Thay đổi từ lần trước": chỉ ghi đè khi lần quét này thật sự có thay đổi.
+    const brief = (o: Occurrence) => ({ id: o.id, kind: o.kind, name: o.invocation ?? o.name, where: o.pluginId ?? o.projectRoot ?? o.scope });
+    if (diff.added.length + diff.removed.length + diff.changed.length)
+      writeFileSync(join(this.dir, 'lastdiff.json'), JSON.stringify({ at: cat.scannedAt, added: diff.added.map(brief), removed: diff.removed.map(brief), changed: diff.changed.map(brief) }));
     return diff;
+  }
+
+  lastDiff(): any {
+    const f = join(this.dir, 'lastdiff.json');
+    return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined;
   }
 
   latest(): Catalog | undefined {
