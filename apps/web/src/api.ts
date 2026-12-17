@@ -11,7 +11,7 @@ export type Kind = 'skill' | 'command' | 'agent' | 'hook' | 'mcp' | 'plugin' | '
 export interface Item {
   id: string; kind: Kind; name: string; invocation: string; description?: string; scope: string; pluginId?: string; projectRoot?: string;
   status: { enabled: string; effective: string; listing: string };
-  usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string };
+  usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
   tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; version?: string; hasKnowledge: boolean;
   sim?: number; why?: string; alsoAt?: number;
 }

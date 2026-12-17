@@ -41,7 +41,7 @@ function buildSearcher() {
 const slim = (o: Occurrence) => ({
   id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
-  usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict } : undefined,
+  usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
   tokens: o.tokens, warnings: o.warnings.length, version: o.version, hasKnowledge: !!knowledge.get(o),
 });
 
