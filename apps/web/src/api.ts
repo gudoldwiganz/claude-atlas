@@ -12,7 +12,7 @@ export interface Item {
   id: string; kind: Kind; name: string; invocation: string; description?: string; scope: string; pluginId?: string; projectRoot?: string;
   status: { enabled: string; effective: string; listing: string };
   usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
-  tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; version?: string; hasKnowledge: boolean;
+  tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; version?: string; hasKnowledge: boolean;
   sim?: number; why?: string; alsoAt?: number;
 }
 export interface CatalogRes {
@@ -21,6 +21,9 @@ export interface CatalogRes {
   rels: Array<{ from: string; to: string; type: string }>; contains: Array<[string, string]>;
   diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[];
 }
+export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off' } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
+export interface PlanRes { id: string; ops: Op[]; warnings: string[]; cli: string[]; files: Array<{ file: string; diff: string[] }> }
+export interface JournalEntry { id: string; at: string; ops: Op[]; complete: boolean; undone: boolean }
 export interface Brief { id: string; kind: string; name: string; where: string }
 export interface Knowledge { summary: string; whenToUse: string[]; whenNotToUse: string[]; howToInvoke: string; invocation: string; relations: Array<{ name: string; type: string; note: string }>; limits: string[]; model: string; at: string }
 export interface Detail {
@@ -35,5 +38,9 @@ export const api = {
   find: (q: string, kind?: string) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
   enrich: (id: string) => call<Knowledge>(`/api/enrich/${id}`, { method: 'POST' }),
   scan: () => call<{ ok: boolean; n: number }>('/api/scan', { method: 'POST' }),
+  plan: (ops: Op[]) => call<PlanRes>('/api/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops }) }),
+  apply: (id: string) => call<{ journalId: string; written: string[]; cli: Array<{ cmd: string; ok: boolean; out: string }> }>(`/api/apply/${id}`, { method: 'POST' }),
+  journal: () => call<JournalEntry[]>('/api/journal'),
+  undo: (id: string) => call<{ restored: string[]; mode: Record<string, string> }>(`/api/undo/${id}`, { method: 'POST' }),
   pin: (id: string) => call<{ pinned: boolean; pins: string[] }>(`/api/pin/${id}`, { method: 'POST' }),
 };

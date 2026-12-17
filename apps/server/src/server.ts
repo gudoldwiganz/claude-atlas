@@ -13,6 +13,7 @@ import { scan } from '@atlas/scanner';
 import { Store, atlasHome } from '@atlas/store';
 import { Searcher, embeddingsAvailable } from '@atlas/search';
 import { KnowledgeStore, securityScan, describeLint } from '@atlas/intel';
+import { plan as makePlan, apply as applyPlan, undo as undoJournal, journal as readJournal, type Op, type Plan } from '@atlas/actions';
 
 const PORT = Number(process.env.ATLAS_PORT ?? 4747);
 const TOKEN = randomBytes(16).toString('hex');
@@ -42,7 +43,7 @@ const slim = (o: Occurrence) => ({
   id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
   usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
-  tokens: o.tokens, warnings: o.warnings.length, version: o.version, hasKnowledge: !!knowledge.get(o),
+  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, version: o.version, hasKnowledge: !!knowledge.get(o),
 });
 
 /** Đọc nội dung gốc — chỉ những file thuộc catalog (không có đường đọc file tuỳ ý). */
@@ -111,6 +112,37 @@ app.post('/api/pin/:id', (c) => {
   pins.has(id) ? pins.delete(id) : pins.add(id);
   writeFileSync(PINS, JSON.stringify([...pins]));
   return c.json({ pinned: pins.has(id), pins: [...pins] });
+});
+
+// ── Dọn tủ có nút bấm: xem trước → áp dụng → hoàn tác. Chỉ chạy khi người dùng bấm.
+const plans = new Map<string, Plan>();
+app.post('/api/plan', async (c) => {
+  const { ops } = await c.req.json<{ ops: Op[] }>();
+  try {
+    const p = makePlan(ops);
+    plans.set(p.id, p);
+    return c.json({ id: p.id, ops: p.ops, warnings: p.warnings, cli: p.cli.map((x) => x.join(' ')), files: p.files.map((f) => ({ file: f.file.replace(/^\/Users\/[^/]+/, '~'), diff: f.diff })) });
+  } catch (e) { return c.json({ error: (e as Error).message }, 400); }
+});
+app.post('/api/apply/:id', (c) => {
+  const p = plans.get(c.req.param('id'));
+  if (!p) return c.json({ error: 'kế hoạch hết hạn — xem trước lại' }, 404);
+  try {
+    const r = applyPlan(p);
+    plans.delete(p.id);
+    cat = rescan(p.cli.length > 0);
+    searcher = buildSearcher();
+    return c.json(r);
+  } catch (e) { return c.json({ error: (e as Error).message }, 409); }
+});
+app.get('/api/journal', (c) => c.json(readJournal()));
+app.post('/api/undo/:id', (c) => {
+  try {
+    const r = undoJournal(c.req.param('id'));
+    cat = rescan(true);
+    searcher = buildSearcher();
+    return c.json(r);
+  } catch (e) { return c.json({ error: (e as Error).message }, 409); }
 });
 
 app.post('/api/scan', (c) => {

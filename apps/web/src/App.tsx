@@ -8,6 +8,8 @@ import { api, type CatalogRes, type Detail, type Item } from './api';
 import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, copy, usedCount, where } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
+import { ReviewDialog, History } from './Actions';
+import type { Op } from './api';
 
 type View = 'overview' | 'library' | 'cleanup';
 
@@ -30,6 +32,8 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [libKind, setLibKind] = useState('all');
   const [pins, setPins] = useState<Set<string>>(new Set());
+  const [review, setReview] = useState<Op[]>();
+  const [hist, setHist] = useState(0);
 
   const load = useCallback(() => api.catalog().then((c) => { setCat(c); setPins(new Set(c.pins)); }).catch((e) => setErr(String(e.message ?? e))), []);
   useEffect(() => {
@@ -57,7 +61,7 @@ export default function App() {
 
   const counts = cat.items.reduce<Record<string, number>>((m, i) => ((m[i.kind] = (m[i.kind] ?? 0) + 1), m), {});
   const go = (v: View, kind?: string) => { setView(v); if (kind) setLibKind(kind); };
-  const ctx = { cat, pins, togglePin, onOpen: setOpen, ask: (q: string) => setPalette(q) };
+  const ctx = { cat, pins, togglePin, onOpen: setOpen, ask: (q: string) => setPalette(q), review: (ops: Op[]) => setReview(ops), hist, refresh: () => { load(); setHist((h) => h + 1); } };
 
   return (
     <div className="h-full p-4 lg:p-5">
@@ -101,12 +105,13 @@ export default function App() {
       </div>
 
       {open && <DetailSheet id={open} {...ctx} onClose={() => setOpen(undefined)} onEnriched={load} />}
+      {review && <ReviewDialog ops={review} onClose={() => setReview(undefined)} onDone={() => { load(); setHist((h) => h + 1); }} />}
       {palette !== false && <Palette initial={palette} pins={pins} onClose={() => setPalette(false)} onOpen={(id) => { setPalette(false); setOpen(id); }} />}
     </div>
   );
 }
 
-type Ctx = { cat: CatalogRes; pins: Set<string>; togglePin: (id: string) => void; onOpen: (id: string) => void; ask: (q: string) => void };
+type Ctx = { cat: CatalogRes; pins: Set<string>; togglePin: (id: string) => void; onOpen: (id: string) => void; ask: (q: string) => void; review: (ops: Op[]) => void; hist: number; refresh: () => void };
 const countOf = (cat: CatalogRes, k: string) => cat.items.filter((i) => i.kind === k).length;
 
 // ───────────────────────────── Tổng quan ─────────────────────────────
@@ -320,7 +325,7 @@ function Empty({ icon, title, body }: { icon: React.ReactNode; title: string; bo
 }
 
 // ───────────────────────────── Dọn tủ ─────────────────────────────
-function Cleanup({ cat, onOpen, pins }: Ctx) {
+function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
   const skills = cat.items.filter((i) => i.kind === 'skill' || i.kind === 'command');
   const byId = new Map(cat.items.map((i) => [i.id, i]));
   const groups: Array<{ id: string; title: string; why: string; tone: string; items: Item[] }> = [
@@ -338,6 +343,7 @@ function Cleanup({ cat, onOpen, pins }: Ctx) {
       <PageHead title="Dọn tủ" sub="Atlas chỉ đề xuất — không tự xoá gì. Nút áp dụng + hoàn tác có ở mốc 4." right={<span className="rounded-[10px] bg-accent-soft px-3 py-1.5 text-[12.5px] font-medium text-accent">Chỉ đọc</span>} />
       <div className="px-8 py-7">
         <div className="space-y-4">
+          <History refreshKey={hist} onUndone={refresh} />
           {groups.map((g) => (
             <section key={g.id} className="card overflow-hidden">
               <button onClick={() => setOpenGroup(openGroup === g.id ? '' : g.id)} className="flex w-full items-start gap-3 px-5 py-4 text-left hover:bg-rail">
@@ -345,6 +351,15 @@ function Cleanup({ cat, onOpen, pins }: Ctx) {
                 <div className="min-w-0 flex-1"><div className="text-[14px] font-semibold">{g.title}</div><div className="mt-0.5 text-[13px] text-ink-3">{g.why}</div></div>
                 <span className="tnum text-[18px] font-semibold" style={{ color: g.items.length ? g.tone : '#74746d' }}>{g.items.length}</span>
               </button>
+              {(g.id === 'unused-visible' || g.id === 'drop') && (() => {
+                const own = g.items.filter((i) => i.scope !== 'plugin' && i.override !== 'name-only' && i.override !== 'off');
+                return own.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-3 border-t border-line bg-panel/60 px-5 py-3 text-[12.5px] text-ink-2">
+                    <button onClick={() => review(own.map((i) => ({ type: 'skill_override', name: i.invocation.replace(/^\//, ''), value: 'name-only' })))} className="h-9 rounded-[11px] bg-accent px-3.5 text-[13px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(62,159,118,.8)] hover:bg-[#368d68]">Chuyển {own.length} món sang chỉ hiện tên</button>
+                    <span>Vẫn gọi được bằng /tên — chỉ nhường chỗ mô tả.{own.length < g.items.length ? ` ${g.items.length - own.length} món của plugin (hoặc đã đặt) không đổi ở đây.` : ''}</span>
+                  </div>
+                );
+              })()}
               {openGroup === g.id && (
                 <div className="border-t border-line px-5 pb-2">
                   {g.items.length ? g.items.slice(0, 60).map((i) => <Row key={i.id} i={i} pinned={pins.has(i.id)} onOpen={onOpen} />) : <p className="py-4 text-[13px] text-ink-3">Không có — tốt.</p>}
@@ -375,7 +390,7 @@ function Cleanup({ cat, onOpen, pins }: Ctx) {
 }
 
 // ───────────────────────────── Chi tiết (kiểu Notion) ─────────────────────────────
-function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched }: Ctx & { id: string; onClose: () => void; onEnriched: () => void }) {
+function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, review }: Ctx & { id: string; onClose: () => void; onEnriched: () => void }) {
   const [d, setD] = useState<Detail>();
   const [busy, setBusy] = useState(false);
   const [aiErr, setAiErr] = useState<string>();
@@ -410,6 +425,8 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched }: 
                 <Button onClick={() => { copy(o.invocation ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? <><Check size={14} className="text-[#0a7550]" />Đã copy</> : <><Copy size={14} />Copy</>}</Button>
               </div>
             )}
+
+            <ActionsRow o={o} review={review} />
 
             <dl className="mt-7 grid grid-cols-[132px_1fr] gap-x-4 gap-y-2.5 text-[13px]">
               <dt className="text-ink-3">Đang bật</dt><dd>{label(o.status.enabled)}</dd>
@@ -582,4 +599,29 @@ function Skeleton() {
       <div className="flex-1 p-10"><div className="h-7 w-80 animate-pulse rounded bg-hover" /><div className="mt-3 h-4 w-96 animate-pulse rounded bg-hover" /><div className="mt-8 h-11 w-[640px] animate-pulse rounded-lg bg-hover" /></div>
     </div>
   );
+}
+
+/** Nút hành động trên trang chi tiết — mọi nút chỉ mở hộp xem trước, chưa ghi gì. */
+function ActionsRow({ o, review }: { o: any; review: (ops: Op[]) => void }) {
+  const name = String(o.invocation ?? '').replace(/^[/@]/, '');
+  const btn = 'h-9 rounded-[11px] border border-line-strong bg-white px-3 text-[13px] font-medium text-ink hover:bg-hover';
+  const cur = o.meta?.skillOverride as string | undefined;
+  if ((o.kind === 'skill' || o.kind === 'command') && !(o.pluginId && !String(o.pluginId).endsWith('@skills-dir'))) return (
+    <div className="mt-5 flex flex-wrap items-center gap-2">
+      {cur !== 'name-only' && <button className={btn} onClick={() => review([{ type: 'skill_override', name, value: 'name-only' }])}>Chỉ hiện tên</button>}
+      {cur !== 'off' && <button className={btn} onClick={() => review([{ type: 'skill_override', name, value: 'off' }])}>Tắt hẳn</button>}
+      {cur && <button className={btn} onClick={() => review([{ type: 'skill_override', name, value: 'on' }])}>Bật lại như cũ</button>}
+      <span className="text-[12px] text-ink-3">qua skillOverrides · xem trước rồi mới ghi</span>
+    </div>
+  );
+  if (o.kind === 'agent') {
+    const denied = o.status?.enabled === 'no';
+    return <div className="mt-5 flex items-center gap-2"><button className={btn} onClick={() => review([{ type: 'agent_deny', name, deny: !denied }])}>{denied ? 'Bỏ chặn agent' : 'Chặn agent này'}</button><span className="text-[12px] text-ink-3">qua permissions.deny</span></div>;
+  }
+  if (o.kind === 'plugin' && o.meta?.source !== 'builtin') {
+    const on = o.status?.enabled === 'yes';
+    return <div className="mt-5 flex items-center gap-2"><button className={btn} onClick={() => review([{ type: 'plugin_toggle', key: o.pluginId, enabled: !on, scope: 'user' }])}>{on ? 'Tắt plugin' : 'Bật plugin'}</button><span className="text-[12px] text-ink-3">qua lệnh claude plugin chính thức</span></div>;
+  }
+  if ((o.kind === 'skill' || o.kind === 'command') && o.pluginId) return <p className="mt-5 text-[12.5px] text-ink-3">Skill nằm trong plugin marketplace — Claude Code không cho đổi riêng; muốn ẩn thì tắt cả plugin.</p>;
+  return null;
 }

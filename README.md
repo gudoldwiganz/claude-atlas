@@ -121,6 +121,7 @@ claude-atlas/
   packages/store     node:sqlite (FTS5): catalog · lịch sử quét · mức dùng · nhật ký
   packages/search    EmbeddingGemma (llama.cpp) · BM25 · RRF · bộ chấm
   packages/intel     tóm tắt AI (claude -p) · quan hệ có ràng buộc · quét an ninh · chẩn đoán mô tả
+  packages/actions   xem trước · áp dụng an toàn (băm · backup · atomic · nhật ký) · hoàn tác
   apps/cli           atlas …
   apps/server        API Hono (127.0.0.1 + token + CSP) + giao diện
   apps/web           React + Vite + Tailwind
@@ -142,7 +143,7 @@ Chi tiết:
 
 ## 🔒 Riêng tư và an toàn
 
-- **Chỉ đọc.** Không ghi gì vào `~/.claude`; dữ liệu của Atlas nằm ở `~/.claude-atlas/` (đổi bằng `ATLAS_HOME`).
+- **Chỉ đọc theo mặc định.** Atlas chỉ ghi vào `~/.claude/settings.json` (hoặc gọi `claude plugin`) khi anh **bấm Áp dụng** trong hộp xem trước; mọi lần đều có backup ở `~/.claude-atlas/backups/`, nhật ký ở `~/.claude-atlas/journal/`, và nút Hoàn tác. Dữ liệu riêng của Atlas nằm ở `~/.claude-atlas/` (đổi bằng `ATLAS_HOME`).
 - **Không chạy code của ai.** Không chạy script plugin, không bật MCP server, không chạy hook.
 - **Không lưu bí mật.** Biến môi trường và header của MCP chỉ giữ **tên khoá**; chuỗi trông như token bị che.
 - **Transcript:** chỉ lấy thông tin phụ (tên tool, giờ, loại gọi). **Không lưu nội dung hội thoại.**
@@ -153,7 +154,7 @@ Chi tiết:
 - [x] **Mốc 0–1 · Biết mình có gì**: máy quét, mức dùng, danh sách thật, CLI
 - [x] **Mốc 2 · Tìm theo nhu cầu**: tìm theo nghĩa tiếng Việt, bộ đề có số, MCP và skill cho Claude
 - [x] **Mốc 3 · Hiểu từng món**: giao diện web, tóm tắt AI, quét an ninh, chẩn đoán mô tả
-- [ ] **Mốc 4 · Dọn tủ có nút bấm**: `skillOverrides` (`name-only` trước), bật/tắt plugin, chặn agent. Xem trước → áp dụng → nhật ký → **hoàn tác**
+- [x] **Mốc 4 · Dọn tủ có nút bấm**: `skillOverrides` (`name-only` trước), bật/tắt plugin (qua `claude plugin`), chặn agent. Xem trước (diff theo từng khoá) → khớp mã băm → backup → ghi atomic → nhật ký JSONL → **hoàn tác** (giống từng byte nếu file chưa bị ai đụng; nếu Claude Code đã ghi xen thì chỉ đảo phần của Atlas)
 - [ ] **Mốc 5**: gợi ý skill theo từng prompt (hook, fail-open) · nhóm theo project · đồ thị quan hệ · so sánh hai món
 
 ## 🙏 Đứng trên vai người khác
