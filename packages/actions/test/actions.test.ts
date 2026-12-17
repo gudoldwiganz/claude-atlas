@@ -77,4 +77,14 @@ describe('đường ống ghi an toàn', () => {
     expect(calls).toEqual(['claude plugin disable demo@mkt -s user', 'claude plugin enable demo@mkt -s user']);
     expect(existsSync(file)).toBe(true);
   });
+
+  it('nhóm theo project: ghi vào settings.local.json của project; hook Atlas bật rồi hoàn tác', () => {
+    const proj = join(cfg, '..', 'proj', '.claude', 'settings.local.json');
+    const r = apply(plan([{ type: 'skill_override', name: 'heavy', value: 'name-only', file: proj }, { type: 'atlas_hook', enabled: true, command: 'node /x/atlas-suggest.mjs' }]));
+    expect(JSON.parse(readFileSync(proj, 'utf8')).skillOverrides).toEqual({ heavy: 'name-only' });
+    expect(JSON.parse(readFileSync(file, 'utf8')).hooks.UserPromptSubmit[0].hooks[0].command).toContain('atlas-suggest');
+    undo(r.journalId);
+    expect(readFileSync(file, 'utf8')).toBe(ORIGINAL);
+    expect(existsSync(proj)).toBe(false);
+  });
 });

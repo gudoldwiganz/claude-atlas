@@ -79,6 +79,7 @@ atlas find "<anh muốn làm gì>" [--k 10] [--kind agent] [--mode embed|bm25|hy
 atlas enrich [--limit 20] [--used]   AI tóm tắt từng món (tiếng Việt)
 atlas eval [--all]                   chấm chất lượng tìm kiếm trên bộ đề
 atlas serve [--no-open]              giao diện web
+atlas export [--json] [--out file]   xuất cả tủ đồ ra Markdown / JSON
 ```
 
 Thêm `--json` vào mọi lệnh để lấy dữ liệu máy đọc. Ví dụ:
@@ -89,6 +90,16 @@ $ atlas find "xem video youtube rồi trả lời câu hỏi về nó" --k 2
       Watch a video (URL or local path). Downloads with yt-dlp, extracts frames…
       vì sao: gần nghĩa 45% · đã dùng 13 lần
 ```
+
+### Mở bằng một cú bấm (macOS)
+
+```bash
+osacompile -o "launcher/Claude Atlas.app" launcher/atlas.applescript   # rồi kéo app vào Dock
+```
+
+### Gợi ý skill theo từng câu anh gõ
+
+Bật trong **Dọn tủ → Gợi ý skill theo từng câu** (đi qua hộp xem trước, hoàn tác được). Hook `hook/atlas-suggest.mjs` hỏi server Atlas, tiêm tối đa 3 món thật sự hợp; Atlas tắt hay chậm thì im lặng.
 
 ### Cho Claude tự dùng Atlas
 
@@ -155,7 +166,8 @@ Chi tiết:
 - [x] **Mốc 2 · Tìm theo nhu cầu**: tìm theo nghĩa tiếng Việt, bộ đề có số, MCP và skill cho Claude
 - [x] **Mốc 3 · Hiểu từng món**: giao diện web, tóm tắt AI, quét an ninh, chẩn đoán mô tả
 - [x] **Mốc 4 · Dọn tủ có nút bấm**: `skillOverrides` (`name-only` trước), bật/tắt plugin (qua `claude plugin`), chặn agent. Xem trước (diff theo từng khoá) → khớp mã băm → backup → ghi atomic → nhật ký JSONL → **hoàn tác** (giống từng byte nếu file chưa bị ai đụng; nếu Claude Code đã ghi xen thì chỉ đảo phần của Atlas)
-- [ ] **Mốc 5**: gợi ý skill theo từng prompt (hook, fail-open) · nhóm theo project · đồ thị quan hệ · so sánh hai món
+- [x] **Mốc 5**: hook gợi ý skill theo từng câu gõ (fail-open, 0,15 s) · bộ đồ cho từng project (`settings.local.json`) · đồ thị quan hệ · so sánh hai món · AI ghép quy trình (chỉ từ món đã cài) · `atlas export` · app mở một cú bấm (`launcher/`)
+- [x] **Lấp v1**: model nhúng ấm (tìm 15–36 ms) · xem theo mục đích · Hiện trong Finder · quét Configuration · quẹt thẻ · copy prompt cho Claude tự sửa · trạng thái "bị cắt cụt"
 
 ## 🙏 Đứng trên vai người khác
 

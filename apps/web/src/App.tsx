@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, LayoutGrid, Library as LibraryIcon, Wand2, RefreshCw, Star, X, Copy, Check, ChevronRight, CornerDownLeft,
   Paintbrush, Presentation, Bug, Gamepad2, FileText, Telescope, ShieldCheck, ShieldAlert, AlertTriangle, EyeOff,
-  Layers, Sparkles, Command, ArrowUpRight, FolderOpen,
+  Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen,
 } from 'lucide-react';
 import { api, type CatalogRes, type Detail, type Item } from './api';
 import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, copy, usedCount, where } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
 import { ReviewDialog, History } from './Actions';
+import { SwipeDeck, CompareDialog, ProjectGroups, HookToggle, WorkflowPanel, GraphView } from './Extras';
 import type { Op } from './api';
 
-type View = 'overview' | 'library' | 'cleanup';
+type View = 'overview' | 'library' | 'cleanup' | 'graph';
 
 // Lối tắt theo việc — bấm là mở ⌘K với câu hỏi sẵn (tìm theo nghĩa, không phải danh mục cứng).
 const INTENTS = [
@@ -73,7 +74,7 @@ export default function App() {
           </div>
           <div className="mb-2 px-3 text-[13px] font-medium text-ink-3">Menu</div>
           <nav className="space-y-1">
-            {([['overview', 'Tổng quan', LayoutGrid], ['library', 'Thư viện', LibraryIcon], ['cleanup', 'Dọn tủ', Wand2]] as const).map(([v, label, I]) => (
+            {([['overview', 'Tổng quan', LayoutGrid], ['library', 'Thư viện', LibraryIcon], ['cleanup', 'Dọn tủ', Wand2], ['graph', 'Quan hệ', Network]] as const).map(([v, label, I]) => (
               <NavItem key={v} active={view === v && !(v === 'library' && libKind !== 'all')} onClick={() => go(v, v === 'library' ? 'all' : undefined)} icon={<I size={18} />}>{label}</NavItem>
             ))}
           </nav>
@@ -101,6 +102,7 @@ export default function App() {
           {view === 'overview' && <Overview {...ctx} go={go} />}
           {view === 'library' && <Library {...ctx} kind={libKind} setKind={setLibKind} />}
           {view === 'cleanup' && <Cleanup {...ctx} />}
+          {view === 'graph' && <><PageHead title="Quan hệ" sub="Mỗi plugin chứa gì — bấm một chấm để xem chi tiết; đường đứt là trùng nội dung hoặc bị che." /><GraphView cat={cat} onOpen={setOpen} /></>}
         </main>
       </div>
 
@@ -333,6 +335,8 @@ function Empty({ icon, title, body }: { icon: React.ReactNode; title: string; bo
 
 // ───────────────────────────── Dọn tủ ─────────────────────────────
 function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
+  const [swipe, setSwipe] = useState<Item[]>();
+  const [cmp, setCmp] = useState<[string, string]>();
   const skills = cat.items.filter((i) => i.kind === 'skill' || i.kind === 'command');
   const byId = new Map(cat.items.map((i) => [i.id, i]));
   const groups: Array<{ id: string; title: string; why: string; tone: string; items: Item[] }> = [
@@ -347,10 +351,14 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
 
   return (
     <>
-      <PageHead title="Dọn tủ" sub="Atlas chỉ đề xuất — không tự xoá gì. Nút áp dụng + hoàn tác có ở mốc 4." right={<span className="rounded-[10px] bg-accent-soft px-3 py-1.5 text-[12.5px] font-medium text-accent">Chỉ đọc</span>} />
+      {swipe && <SwipeDeck items={swipe} onClose={() => setSwipe(undefined)} onReview={(ops) => { setSwipe(undefined); review(ops); }} />}
+      {cmp && <CompareDialog a={cmp[0]} b={cmp[1]} onClose={() => setCmp(undefined)} />}
+      <PageHead title="Dọn tủ" sub="Atlas chỉ đề xuất; mọi thay đổi đều xem trước, có backup và hoàn tác được." right={<span className="rounded-[10px] bg-accent-soft px-3 py-1.5 text-[12.5px] font-medium text-accent">An toàn · hoàn tác được</span>} />
       <div className="px-8 py-7">
         <div className="space-y-4">
+          <HookToggle cat={cat} onReview={review} />
           <History refreshKey={hist} onUndone={refresh} />
+          <ProjectGroups cat={cat} pins={pins} onReview={review} />
           {groups.map((g) => (
             <section key={g.id} className="card overflow-hidden">
               <button onClick={() => setOpenGroup(openGroup === g.id ? '' : g.id)} className="flex w-full items-start gap-3 px-5 py-4 text-left hover:bg-rail">
@@ -363,6 +371,7 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
                 return own.length > 0 && (
                   <div className="flex flex-wrap items-center gap-3 border-t border-line bg-panel/60 px-5 py-3 text-[12.5px] text-ink-2">
                     <button onClick={() => review(own.map((i) => ({ type: 'skill_override', name: i.invocation.replace(/^\//, ''), value: 'name-only' })))} className="h-9 rounded-[11px] bg-accent px-3.5 text-[13px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(62,159,118,.8)] hover:bg-[#368d68]">Chuyển {own.length} món sang chỉ hiện tên</button>
+                    <button onClick={() => setSwipe(own)} className="h-9 rounded-[11px] border border-line-strong bg-white px-3.5 text-[13px] font-medium text-ink hover:bg-hover">Dọn từng món (quẹt thẻ)</button>
                     <span>Vẫn gọi được bằng /tên — chỉ nhường chỗ mô tả.{own.length < g.items.length ? ` ${g.items.length - own.length} món của plugin (hoặc đã đặt) không đổi ở đây.` : ''}</span>
                   </div>
                 );
@@ -382,6 +391,7 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
                 <button onClick={() => onOpen(a.id)} className="truncate font-mono hover:text-accent">{a.invocation}</button><span className="text-ink-3">=</span>
                 <button onClick={() => onOpen(b.id)} className="truncate font-mono hover:text-accent">{b.invocation}</button>
                 <span className="ml-auto shrink-0 text-ink-3">{where(a)} · {where(b)}</span>
+                <button onClick={() => setCmp([a.id, b.id])} className="shrink-0 rounded-[8px] border border-line-strong px-2 py-0.5 text-[12px] font-medium hover:bg-hover">So sánh</button>
               </div>))}</div>}
           </section>
           {broken.length > 0 && (
@@ -569,6 +579,7 @@ function Palette({ initial, onClose, onOpen }: { initial: string; pins: Set<stri
             </div>
           )}
           {q && !loading && !res.length && <Empty icon={<Search size={18} />} title="Không có món nào đã cài phù hợp" body="Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác." />}
+          {q && res.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
           {grouped.map(([k, items]) => (
             <div key={k} className="mb-1">
               <div className="px-2.5 pb-1 pt-2 text-[12px] font-medium text-ink-3">{KIND[k]?.label ?? k}</div>

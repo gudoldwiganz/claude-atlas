@@ -129,3 +129,19 @@ export class KnowledgeStore {
   }
 }
 const arr = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 8) : []);
+
+export interface WorkflowStep { invocation: string; id?: string; kind: string; why: string; how: string }
+/** AI ghép quy trình cho một nhu cầu — CHỈ chọn trong danh sách ứng viên (món đã cài), có thứ tự, lý do, cách gọi. */
+export async function recommendWorkflow(need: string, cands: Array<{ invocation: string; kind: string; id: string; text: string }>, model = 'haiku'): Promise<{ steps: WorkflowStep[]; note: string }> {
+  if (!cands.length) return { steps: [], note: 'Không có món nào đã cài phù hợp.' };
+  const p = `Người dùng muốn: "${need}". Dưới đây là các tài nguyên Claude Code ĐÃ CÀI trên máy họ. Hãy ghép một quy trình ngắn (2–4 bước) CHỈ dùng các món trong danh sách, theo thứ tự nên làm. Không thêm món ngoài danh sách. Nếu chỉ một món là đủ thì một bước. Viết TIẾNG VIỆT có dấu.
+Trả về DUY NHẤT JSON: {"steps": [{"invocation": "đúng tên trong danh sách", "why": "vì sao bước này (≤ 20 chữ)", "how": "gọi thế nào (≤ 15 chữ)"}], "note": "một câu lưu ý, có thể rỗng"}
+
+${cands.map((c) => `- ${c.invocation} (${c.kind}): ${c.text.slice(0, 260)}`).join('\n')}`;
+  const raw = await runClaude(p, model, 90000);
+  const j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+  const by = new Map(cands.map((c) => [c.invocation, c]));
+  const steps = (Array.isArray(j.steps) ? j.steps : []).filter((x: any) => by.has(x?.invocation)).slice(0, 4)
+    .map((x: any) => ({ invocation: x.invocation, id: by.get(x.invocation)!.id, kind: by.get(x.invocation)!.kind, why: String(x.why ?? ''), how: String(x.how ?? '') }));
+  return { steps, note: String(j.note ?? '') };
+}

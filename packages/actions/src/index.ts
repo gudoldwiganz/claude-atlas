@@ -3,21 +3,23 @@
 // → nhật ký JSONL (đầu · thao tác · đuôi) → hoàn tác.
 // Hoàn tác: nếu file KHÔNG đổi từ lúc áp dụng ⇒ trả lại đúng từng byte bản backup;
 // nếu đã đổi (Claude Code vừa ghi) ⇒ áp thao tác NGHỊCH ĐẢO lên bản hiện tại, không chép đè.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, chmodSync, renameSync, openSync, fsyncSync, closeSync, appendFileSync, readdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, chmodSync, renameSync, openSync, fsyncSync, closeSync, appendFileSync, readdirSync, copyFileSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 
 export type Op =
-  /** skillOverrides[name] = value; value 'on' = xoá khoá (về mặc định) */
-  | { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off' }
+  /** skillOverrides[name] = value; value 'on' = xoá khoá (về mặc định). file: ghi vào settings khác (vd <project>/.claude/settings.local.json — nhóm theo project) */
+  | { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off'; file?: string }
+  /** bật/tắt hook gợi ý skill của Atlas (UserPromptSubmit, fail-open) */
+  | { type: 'atlas_hook'; enabled: boolean; command: string }
   /** permissions.deny có/không "Agent(name)" */
   | { type: 'agent_deny'; name: string; deny: boolean }
   /** bật/tắt plugin qua CLI chính thức `claude plugin enable|disable` */
   | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: 'user' | 'project' | 'local' };
 
-export interface FileChange { file: string; beforeHash: string; afterText: string; beforeText: string; diff: string[] }
+export interface FileChange { file: string; beforeHash: string; afterText: string; beforeText: string; diff: string[]; ops?: Op[] }
 export interface Plan { id: string; createdAt: string; ops: Op[]; files: FileChange[]; cli: string[][]; warnings: string[] }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
@@ -34,6 +36,16 @@ export function applyOp(settings: any, op: Op): Op | undefined {
     if (op.value === 'on') { if (settings.skillOverrides) { delete settings.skillOverrides[op.name]; if (!Object.keys(settings.skillOverrides).length) delete settings.skillOverrides; } }
     else (settings.skillOverrides ??= {})[op.name] = op.value;
     return { type: 'skill_override', name: op.name, value: prev ?? 'on' };
+  }
+  if (op.type === 'atlas_hook') {
+    const groups: any[] = settings.hooks?.UserPromptSubmit ?? [];
+    const has = groups.some((g) => (g?.hooks ?? []).some((h: any) => String(h?.command ?? '').includes('atlas-suggest')));
+    if (op.enabled && !has) { settings.hooks ??= {}; settings.hooks.UserPromptSubmit = [...groups, { hooks: [{ type: 'command', command: op.command, timeout: 3 }] }]; }
+    if (!op.enabled && has) {
+      const rest = groups.map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h: any) => !String(h?.command ?? '').includes('atlas-suggest')) })).filter((g) => g.hooks.length);
+      if (rest.length) settings.hooks.UserPromptSubmit = rest; else { delete settings.hooks.UserPromptSubmit; if (!Object.keys(settings.hooks).length) delete settings.hooks; }
+    }
+    return { type: 'atlas_hook', enabled: has, command: op.command };
   }
   if (op.type === 'agent_deny') {
     const rule = `Agent(${op.name})`;
@@ -63,19 +75,20 @@ function jsonDiff(a: string, b: string): string[] {
 
 /** Bước 1: lập kế hoạch — chưa ghi gì. */
 export function plan(ops: Op[], opts: { settingsFile?: string } = {}): Plan {
-  const file = opts.settingsFile ?? join(configDir(), 'settings.json');
+  const userFile = opts.settingsFile ?? join(configDir(), 'settings.json');
   const warnings: string[] = [];
-  const fileOps = ops.filter((o) => o.type !== 'plugin_toggle');
   const files: FileChange[] = [];
-  if (fileOps.length) {
+  const byFile = new Map<string, Op[]>();
+  for (const o of ops) if (o.type !== 'plugin_toggle') { const f = (o.type === 'skill_override' && o.file) || userFile; byFile.set(f, [...(byFile.get(f) ?? []), o]); }
+  for (const [file, fileOps] of byFile) {
     const before = readText(file);
     let data: any = {};
     try { data = before.trim() ? JSON.parse(before) : {}; } catch (e) { throw new Error(`${file} không phải JSON hợp lệ — dừng, không ghi: ${(e as Error).message}`); }
     for (const op of fileOps) applyOp(data, op);
     const after = JSON.stringify(data, null, indentOf(before)) + (before.endsWith('\n') || !before ? '\n' : '');
-    if (after !== before) files.push({ file, beforeHash: sha(before), beforeText: before, afterText: after, diff: jsonDiff(before, after) });
-    else warnings.push('cấu hình đã đúng như yêu cầu — không có gì để ghi');
+    if (after !== before) files.push({ file, beforeHash: sha(before), beforeText: before, afterText: after, diff: jsonDiff(before, after), ops: fileOps } as FileChange);
   }
+  if (byFile.size && !files.length) warnings.push('cấu hình đã đúng như yêu cầu — không có gì để ghi');
   const cli = ops.filter((o): o is Extract<Op, { type: 'plugin_toggle' }> => o.type === 'plugin_toggle')
     .map((o) => ['claude', 'plugin', o.enabled ? 'enable' : 'disable', o.key, ...(o.scope ? ['-s', o.scope] : [])]);
   return { id: `${Date.now()}-${randomBytes(3).toString('hex')}`, createdAt: new Date().toISOString(), ops, files, cli, warnings };
@@ -115,7 +128,7 @@ export function apply(p: Plan, opts: { runCli?: (cmd: string[]) => string } = {}
     if (existsSync(f.file)) copyFileSync(f.file, bak);
     // Thao tác nghịch đảo tính trên đúng bản trước khi ghi.
     const data = f.beforeText.trim() ? JSON.parse(f.beforeText) : {};
-    const inverse = p.ops.filter((o) => o.type !== 'plugin_toggle').map((o) => applyOp(data, o)).filter(Boolean).reverse();
+    const inverse = (f.ops ?? p.ops.filter((o) => o.type !== 'plugin_toggle')).map((o) => applyOp(data, o)).filter(Boolean).reverse();
     atomicWrite(f.file, f.afterText);
     written.push(f.file);
     jAppend(jf, { kind: 'op', file: f.file, backup: existsSync(bak) ? bak : null, existedBefore: f.beforeText !== '', afterHash: sha(f.afterText), inverse });
@@ -158,7 +171,7 @@ export function undo(id: string, opts: { runCli?: (cmd: string[]) => string } = 
     if (sha(now) === r.afterHash) {
       // Không ai đụng vào file kể từ lúc Atlas ghi ⇒ trả lại nguyên bản, từng byte.
       if (r.backup && existsSync(r.backup)) atomicWrite(r.file, readFileSync(r.backup, 'utf8'));
-      else if (!r.existedBefore) atomicWrite(r.file, '');
+      else if (!r.existedBefore) unlinkSync(r.file); // file vốn không có ⇒ xoá, không để lại file rỗng (JSON hỏng)
       mode[r.file] = 'byte-identical';
     } else {
       // File đã đổi (vd Claude Code vừa ghi) ⇒ chỉ đảo đúng những gì Atlas đã làm.

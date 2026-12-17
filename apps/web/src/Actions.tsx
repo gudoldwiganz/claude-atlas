@@ -5,7 +5,8 @@ import { api, type JournalEntry, type Op, type PlanRes } from './api';
 import { ago } from './ui';
 
 export const opLabel = (o: Op) =>
-  o.type === 'skill_override' ? `/${o.name} → ${({ on: 'bật lại (mặc định)', 'name-only': 'chỉ hiện tên', 'user-invocable-only': 'chỉ gọi tay', off: 'tắt hẳn' } as const)[o.value]}`
+  o.type === 'skill_override' ? `/${o.name} → ${({ on: 'bật lại (mặc định)', 'name-only': 'chỉ hiện tên', 'user-invocable-only': 'chỉ gọi tay', off: 'tắt hẳn' } as const)[o.value]}${o.file ? ` (trong ${o.file.replace(/\/\.claude\/settings\.local\.json$/, '').split('/').pop()})` : ''}`
+  : o.type === 'atlas_hook' ? `Hook gợi ý của Atlas → ${o.enabled ? 'bật' : 'tắt'}`
   : o.type === 'agent_deny' ? `@${o.name} → ${o.deny ? 'chặn' : 'bỏ chặn'}`
   : `${o.key} → ${o.enabled ? 'bật plugin' : 'tắt plugin'}`;
 
@@ -14,6 +15,7 @@ export function ReviewDialog({ ops, onClose, onDone }: { ops: Op[]; onClose: () 
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
+  const [copied, setCopied] = useState(false);
   useEffect(() => { api.plan(ops).then(setP).catch((e) => setErr(e.message)); }, [ops]);
   const go = async () => {
     if (!p) return;
@@ -55,6 +57,7 @@ export function ReviewDialog({ ops, onClose, onDone }: { ops: Op[]; onClose: () 
         </div>
         <div className="flex justify-end gap-2 border-t border-line bg-panel px-6 py-4">
           <button onClick={onClose} className="h-10 rounded-[12px] border border-line-strong bg-white px-4 text-[13.5px] font-medium hover:bg-hover">{done ? 'Đóng' : 'Huỷ'}</button>
+          {!done && p && <button onClick={() => { navigator.clipboard?.writeText(promptFor(ops)); setCopied(true); }} className="mr-auto h-10 rounded-[12px] px-3 text-[13px] font-medium text-ink-2 hover:bg-hover">{copied ? 'Đã copy prompt ✓' : 'Hoặc: copy prompt cho Claude tự sửa'}</button>}
           {!done && <button disabled={!p || busy || !!nothing} onClick={go} className="h-10 rounded-[12px] bg-accent px-5 text-[13.5px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(62,159,118,.8)] hover:bg-[#368d68] disabled:opacity-50">{busy ? 'Đang áp dụng…' : 'Áp dụng'}</button>}
         </div>
       </div>
@@ -85,4 +88,13 @@ export function History({ refreshKey, onUndone }: { refreshKey: number; onUndone
       </div>
     </section>
   );
+}
+
+/** Chế độ "đưa prompt cho Claude tự làm" (agent-hud · skills-viewer): Atlas không ghi, anh dán vào Claude Code. */
+export function promptFor(ops: Op[]): string {
+  return `Hãy sửa cấu hình Claude Code của tôi đúng như sau, không đổi gì khác, giữ nguyên các khoá đang có, và cho tôi xem diff trước khi lưu:\n${ops.map((o) =>
+    o.type === 'skill_override' ? `- Trong ${o.file ?? '~/.claude/settings.json'}: skillOverrides["${o.name}"] = ${o.value === 'on' ? '(xoá khoá này)' : `"${o.value}"`}`
+    : o.type === 'agent_deny' ? `- Trong ~/.claude/settings.json: ${o.deny ? 'thêm' : 'bỏ'} "Agent(${o.name})" ${o.deny ? 'vào' : 'khỏi'} permissions.deny`
+    : o.type === 'atlas_hook' ? `- Trong ~/.claude/settings.json: ${o.enabled ? 'thêm' : 'bỏ'} hook UserPromptSubmit chạy lệnh: ${o.command}`
+    : `- Chạy: claude plugin ${o.enabled ? 'enable' : 'disable'} ${o.key}${o.scope ? ` -s ${o.scope}` : ''}`).join('\n')}`;
 }

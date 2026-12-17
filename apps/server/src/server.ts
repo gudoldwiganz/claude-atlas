@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
@@ -14,11 +14,14 @@ import { Store, atlasHome } from '@atlas/store';
 import { Searcher, embeddingsAvailable, queryVector } from '@atlas/search';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { KnowledgeStore, securityScan, describeLint } from '@atlas/intel';
+import { KnowledgeStore, securityScan, describeLint, recommendWorkflow } from '@atlas/intel';
 import { plan as makePlan, apply as applyPlan, undo as undoJournal, journal as readJournal, type Op, type Plan } from '@atlas/actions';
 
 const PORT = Number(process.env.ATLAS_PORT ?? 4747);
 const TOKEN = randomBytes(16).toString('hex');
+// Hook gợi ý đọc token ở đây (chỉ chủ máy đọc được: 0600).
+mkdirSync(atlasHome(), { recursive: true });
+writeFileSync(join(atlasHome(), 'token'), TOKEN, { mode: 0o600 });
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
 // Model nhúng ấm: một llama-server chạy kèm server Atlas (chỉ 127.0.0.1), tắt cùng lúc.
@@ -96,7 +99,9 @@ app.get('/api/catalog', (c) => c.json({
   items: cat.occurrences.map(slim),
   rels: cat.relationships.filter((r) => r.type !== 'contains').map((r) => ({ from: r.from, to: r.to, type: r.type })),
   contains: cat.relationships.filter((r) => r.type === 'contains').map((r) => [r.from, r.to]),
-  diff: store.lastDiff(), embeddings: !!searcher.vecs, pins: [...pins], purposes: PURPOSES.map(({ id, label }) => ({ id, label })),
+  diff: store.lastDiff(), embeddings: !!searcher.vecs, pins: [...pins], hookCommand: `node ${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), '../../../hook/atlas-suggest.mjs'))}`,
+  projects: [...new Set(cat.occurrences.map((o) => o.projectRoot).filter((p): p is string => !!p && p.startsWith('/')))].sort(),
+  hookOn: (cat.occurrences.some((o) => o.kind === 'hook' && String(o.meta.target ?? '').includes('atlas-suggest'))), purposes: PURPOSES.map(({ id, label }) => ({ id, label })),
 }));
 
 app.get('/api/item/:id', (c) => {
@@ -122,6 +127,26 @@ app.get('/api/find', async (c) => {
   const qv = await queryVector(q);
   const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 20), pinned: pins, kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined }, qv);
   return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, why: h.why, alsoAt: h.alsoAt.length })));
+});
+
+// Cho hook: chỉ trả món THẬT SỰ gần (ngưỡng cao), tối đa 3, bỏ món đang tắt — im lặng là kết quả bình thường.
+app.get('/api/suggest', async (c) => {
+  const q = c.req.query('q') ?? '';
+  if (q.trim().length < 12) return c.json([]);
+  const qv = await queryVector(q);
+  const hits = searcher.find(q, { k: 6, pinned: pins, mode: 'embed', minSim: 0.5 }, qv)
+    .filter((h) => h.item.status.enabled !== 'no' && (h.item.kind === 'skill' || h.item.kind === 'command' || h.item.kind === 'agent')).slice(0, 3);
+  return c.json(hits.map((h) => ({ invocation: h.item.invocation, kind: h.item.kind, description: h.item.description, summary: knowledge.get(h.item)?.summary })));
+});
+
+// AI ghép quy trình: chỉ được chọn trong các món tìm thấy (không bịa món chưa cài).
+app.get('/api/recommend', async (c) => {
+  const q = c.req.query('q') ?? '';
+  if (!q.trim()) return c.json({ steps: [] });
+  const qv = await queryVector(q);
+  const hits = searcher.find(q, { k: 10, pinned: pins }, qv).filter((h) => h.item.kind !== 'hook' && h.item.kind !== 'plugin');
+  try { return c.json(await recommendWorkflow(q, hits.map((h) => ({ invocation: h.item.invocation ?? h.item.name, kind: h.item.kind, id: h.item.id, text: knowledge.get(h.item)?.summary ?? h.item.description ?? '' })))); }
+  catch (e) { return c.json({ error: (e as Error).message }, 500); }
 });
 
 app.post('/api/enrich/:id', async (c) => {

@@ -19,9 +19,9 @@ export interface CatalogRes {
   scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];
   listing?: { at?: string; total: number; withDescription: number; truncated?: number; nameOnly: number; chars: number; source: string };
   rels: Array<{ from: string; to: string; type: string }>; contains: Array<[string, string]>;
-  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[]; purposes: Array<{ id: string; label: string }>;
+  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[]; hookCommand: string; projects: string[]; hookOn: boolean; purposes: Array<{ id: string; label: string }>;
 }
-export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off' } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
+export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off'; file?: string } | { type: 'atlas_hook'; enabled: boolean; command: string } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
 export interface PlanRes { id: string; ops: Op[]; warnings: string[]; cli: string[]; files: Array<{ file: string; diff: string[] }> }
 export interface JournalEntry { id: string; at: string; ops: Op[]; complete: boolean; undone: boolean }
 export interface Brief { id: string; kind: string; name: string; where: string }
@@ -43,5 +43,6 @@ export const api = {
   journal: () => call<JournalEntry[]>('/api/journal'),
   undo: (id: string) => call<{ restored: string[]; mode: Record<string, string> }>(`/api/undo/${id}`, { method: 'POST' }),
   open: (id: string) => call<{ ok: boolean }>(`/api/open/${id}`, { method: 'POST' }),
+  recommend: (q: string) => call<{ steps: Array<{ invocation: string; id?: string; kind: string; why: string; how: string }>; note: string }>(`/api/recommend?q=${encodeURIComponent(q)}`),
   pin: (id: string) => call<{ pinned: boolean; pins: string[] }>(`/api/pin/${id}`, { method: 'POST' }),
 };
