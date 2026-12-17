@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Be Vietnam Pro — font thiết kế cho tiếng Việt, tự host (latin · latin-ext · vietnamese, 400–700). */
+/* Be Vietnam Pro (chữ thường + số mảnh 300) · Newsreader (tiêu đề có chân) — tự host, đủ bộ dấu tiếng Việt. */
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 400; font-display: swap; src: url("/fonts/bvp-400-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 400; font-display: swap; src: url("/fonts/bvp-400-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 400; font-display: swap; src: url("/fonts/bvp-400-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -13,55 +13,77 @@
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; font-display: swap; src: url("/fonts/bvp-700-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; font-display: swap; src: url("/fonts/bvp-700-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; font-display: swap; src: url("/fonts/bvp-700-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 300; font-display: swap; src: url("/fonts/bvp-300-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 300; font-display: swap; src: url("/fonts/bvp-300-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 300; font-display: swap; src: url("/fonts/bvp-300-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Newsreader"; font-weight: 400; font-display: swap; src: url("/fonts/nr-400-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Newsreader"; font-weight: 400; font-display: swap; src: url("/fonts/nr-400-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Newsreader"; font-weight: 400; font-display: swap; src: url("/fonts/nr-400-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Newsreader"; font-weight: 500; font-display: swap; src: url("/fonts/nr-500-vietnamese.woff2") format("woff2"); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: "Newsreader"; font-weight: 500; font-display: swap; src: url("/fonts/nr-500-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Newsreader"; font-weight: 500; font-display: swap; src: url("/fonts/nr-500-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 @theme {
   --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", ui-serif, Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-  --color-page: #e6e8ec;        /* nền ngoài khung app */
-  --color-canvas: #ffffff;
-  --color-panel: #f5f6f8;       /* vùng nội dung xám dịu */
-  --color-rail: #f5f6f8;
-  --color-hover: #f1f2f5;
-  --color-line: #edeef1;
-  --color-line-strong: #e1e3e7;
-  --color-ink: #16181d;
-  --color-ink-2: #565b66;       /* ~6.9:1 */
-  --color-ink-3: #6e7380;       /* ~4.8:1 */
-  --color-accent: #3e9f76;      /* xanh lá: hành động chính, lựa chọn */
-  --color-accent-soft: #e8f5ee;
-  --color-c-blue: #7c9cf2;
-  --color-c-amber: #f1b95b;
-  --color-c-green: #5cb88f;
+  /* Tông ấm: be · kem · navy · vàng đồng (mẫu Hire Tracker / Lisso). */
+  --color-page: #e7dfd4;
+  --color-canvas: #fffdf9;
+  --color-panel: #f6f1ea;
+  --color-rail: #f6f1ea;
+  --color-hover: #f1ebe2;
+  --color-line: #ebe3d8;
+  --color-line-strong: #ddd3c5;
+  --color-ink: #211d18;
+  --color-ink-2: #5c554c;     /* ~6.9:1 trên kem */
+  --color-ink-3: #786f64;     /* ~4.6:1 trên kem */
+  --color-accent: #34405a;    /* navy: hành động chính, lựa chọn */
+  --color-accent-soft: #e9ebf0;
+  --color-gold: #c39a4f;
+  --color-c-blue: #8a9bb8;
+  --color-c-amber: #c39a4f;
+  --color-c-green: #34405a;
 }
 
 html, body, #root { height: 100%; }
 body {
-  background: var(--color-page);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.005em;
+  background:
+    radial-gradient(1200px 700px at 12% -10%, #f5efe6 0%, transparent 60%),
+    radial-gradient(900px 600px at 95% 110%, #d9cdbd 0%, transparent 60%),
+    linear-gradient(160deg, #ece5db 0%, #e4dbcf 55%, #ddd2c4 100%);
+  background-attachment: fixed;
 }
-::selection { background: #3e9f7630; }
+h1, h2, h3 { font-family: var(--font-serif); font-weight: 500; letter-spacing: -0.012em; }
+.num-display { font-weight: 300; letter-spacing: -0.045em; line-height: .9; font-variant-numeric: tabular-nums; }
+::selection { background: #c39a4f40; }
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 8px; }
 input { caret-color: var(--color-accent); }
 input:focus-visible { outline: none; }
 .tnum { font-variant-numeric: tabular-nums; }
-.scroll { scrollbar-width: thin; scrollbar-color: #d6d8dd transparent; }
+.scroll { scrollbar-width: thin; scrollbar-color: #d4c8b8 transparent; }
 .raw { white-space: pre-wrap; word-break: break-word; }
-.card { background: #fff; border: 1px solid var(--color-line); border-radius: 22px; box-shadow: 0 1px 2px rgba(22,24,29,.03), 0 8px 24px -12px rgba(22,24,29,.06); }
-.lift { transition: transform .18s cubic-bezier(.16,1,.3,1), box-shadow .18s; }
-.lift:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(22,24,29,.04), 0 14px 32px -14px rgba(22,24,29,.12); }
+.card { background: var(--color-canvas); border: 1px solid var(--color-line); border-radius: 24px; box-shadow: 0 1px 2px rgba(60,45,30,.04), 0 14px 34px -18px rgba(60,45,30,.18); }
+.glass { background: rgba(255,253,249,.62); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2); }
+.lift { transition: transform .2s cubic-bezier(.16,1,.3,1), box-shadow .2s; }
+.lift:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(60,45,30,.05), 0 20px 40px -18px rgba(60,45,30,.25); }
 .lift:active { transform: translateY(0); }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 @keyframes sheet-in { from { transform: translateX(16px); opacity: 0 } to { transform: none; opacity: 1 } }
 @keyframes pop-in { from { transform: translateY(-6px) scale(.985); opacity: 0 } to { transform: none; opacity: 1 } }
 @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes grow { from { transform: scaleY(.2); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes float-in { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
 .sheet-in { animation: sheet-in .22s cubic-bezier(.16,1,.3,1); }
 .pop-in { animation: pop-in .18s cubic-bezier(.16,1,.3,1); }
 .fade-in { animation: fade-in .15s ease-out; }
 .grow { transform-origin: bottom; animation: grow .5s cubic-bezier(.16,1,.3,1) both; }
-@media (prefers-reduced-motion: reduce) { .sheet-in, .pop-in, .fade-in, .grow, .lift { animation: none; transition: none; } }
+.float-in { animation: float-in .35s cubic-bezier(.16,1,.3,1) both; }
+@media (prefers-reduced-motion: reduce) { .sheet-in, .pop-in, .fade-in, .grow, .float-in, .lift { animation: none; transition: none; } }

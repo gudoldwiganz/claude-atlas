@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, LayoutGrid, Library as LibraryIcon, Wand2, RefreshCw, Star, X, Copy, Check, ChevronRight, CornerDownLeft,
   Paintbrush, Presentation, Bug, Gamepad2, FileText, Telescope, ShieldCheck, ShieldAlert, AlertTriangle, EyeOff,
-  Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen,
+  Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List,
 } from 'lucide-react';
 import { api, type CatalogRes, type Detail, type Item } from './api';
 import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, copy, usedCount, where } from './ui';
@@ -57,7 +57,7 @@ export default function App() {
   const togglePin = async (id: string) => { const r = await api.pin(id); setPins(new Set(r.pins)); };
   const rescan = async () => { setScanning(true); try { await api.scan(); await load(); } finally { setScanning(false); } };
 
-  if (err) return <div className="p-10 text-[#c93c3c]">Không tải được Atlas: {err}</div>;
+  if (err) return <div className="p-10 text-[#94493a]">Không tải được Atlas: {err}</div>;
   if (!cat) return <Skeleton />;
 
   const counts = cat.items.reduce<Record<string, number>>((m, i) => ((m[i.kind] = (m[i.kind] ?? 0) + 1), m), {});
@@ -66,43 +66,43 @@ export default function App() {
 
   return (
     <div className="h-full p-4 lg:p-5">
-      <div className="flex h-full overflow-hidden rounded-[30px] bg-white shadow-[0_1px_2px_rgba(22,24,29,.04),0_30px_60px_-30px_rgba(22,24,29,.25)]">
-        <aside className="flex w-[244px] shrink-0 flex-col border-r border-line bg-white px-4 py-6">
+      <div className="flex h-full overflow-hidden rounded-[30px] bg-canvas shadow-[0_1px_2px_rgba(22,24,29,.04),0_30px_60px_-30px_rgba(22,24,29,.25)]">
+        <aside className="flex w-[244px] shrink-0 flex-col border-r border-line bg-canvas px-4 py-6">
           <div className="mb-8 flex items-center gap-2.5 px-2">
-            <div className="grid h-8 w-8 place-items-center rounded-[10px] bg-accent text-white shadow-[0_4px_12px_-4px_rgba(62,159,118,.6)]"><Layers size={17} strokeWidth={2.2} /></div>
-            <span className="text-[17px] font-semibold tracking-[-0.02em]">Claude Atlas</span>
+            <div className="grid h-9 w-9 place-items-center rounded-full bg-accent text-white shadow-[0_4px_12px_-4px_rgba(52,64,90,.45)]"><Layers size={17} strokeWidth={2.2} /></div>
+            <span className="font-serif text-[21px] tracking-[-0.01em]">Claude Atlas</span>
           </div>
-          <div className="mb-2 px-3 text-[13px] font-medium text-ink-3">Menu</div>
+          <div className="mb-2 px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3">Menu</div>
           <nav className="space-y-1">
             {([['overview', 'Tổng quan', LayoutGrid], ['library', 'Thư viện', LibraryIcon], ['cleanup', 'Dọn tủ', Wand2], ['graph', 'Quan hệ', Network]] as const).map(([v, label, I]) => (
               <NavItem key={v} active={view === v && !(v === 'library' && libKind !== 'all')} onClick={() => go(v, v === 'library' ? 'all' : undefined)} icon={<I size={18} />}>{label}</NavItem>
             ))}
           </nav>
-          <div className="mb-2 mt-7 px-3 text-[13px] font-medium text-ink-3">Loại</div>
+          <div className="mb-2 mt-7 px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3">Loại</div>
           <nav className="space-y-0.5">
             {['skill', 'agent', 'mcp', 'hook', 'plugin', 'command'].filter((k) => counts[k]).map((k) => (
               <NavItem key={k} active={view === 'library' && libKind === k} onClick={() => go('library', k)} icon={<KindIcon kind={k} size={17} />} count={counts[k]}>{KIND[k].label}</NavItem>
             ))}
           </nav>
           {pins.size > 0 && (<>
-            <div className="mb-2 mt-7 px-3 text-[13px] font-medium text-ink-3">Đã ghim</div>
+            <div className="mb-2 mt-7 px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3">Đã ghim</div>
             <nav className="scroll max-h-36 space-y-0.5 overflow-y-auto">
-              {cat.items.filter((i) => pins.has(i.id)).map((i) => <NavItem key={i.id} onClick={() => setOpen(i.id)} icon={<Star size={15} className="fill-[#f1b95b] text-[#f1b95b]" />}><span className="font-mono text-[12.5px]">{i.invocation}</span></NavItem>)}
+              {cat.items.filter((i) => pins.has(i.id)).map((i) => <NavItem key={i.id} onClick={() => setOpen(i.id)} icon={<Star size={15} className="fill-gold text-gold" />}><span className="font-mono text-[12.5px]">{i.invocation}</span></NavItem>)}
             </nav>
           </>)}
-          <div className="mt-auto rounded-[18px] border border-line bg-panel p-4">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold"><Sparkles size={16} className="text-accent" />Cho Claude tự tra</div>
-            <p className="mt-1.5 text-[12px] leading-[1.5] text-ink-2">Skill <code className="font-mono">/atlas</code> đã cắm sẵn — Claude tìm đúng món trong tủ trước khi làm việc.</p>
-            <button disabled={scanning} onClick={rescan} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-ink text-[13px] font-medium text-white transition-colors hover:bg-[#2a2d34] disabled:opacity-60"><RefreshCw size={14} className={scanning ? 'animate-spin' : ''} />{scanning ? 'Đang quét…' : 'Quét lại tủ đồ'}</button>
-            <div className="mt-2 text-center text-[11px] text-ink-3">quét {ago(cat.scannedAt)} · {new Date(cat.scannedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</div>
+          <div className="mt-auto rounded-[22px] bg-[linear-gradient(160deg,#34405a,#262f43)] p-4 text-white shadow-[0_16px_30px_-18px_rgba(38,47,67,.8)]">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold"><Sparkles size={16} className="text-[#e3c38a]" />Cho Claude tự tra</div>
+            <p className="mt-1.5 text-[12px] leading-[1.5] text-white/75">Skill <code className="font-mono">/atlas</code> đã cắm sẵn — Claude tìm đúng món trong tủ trước khi làm việc.</p>
+            <button disabled={scanning} onClick={rescan} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-full bg-[#e3c38a] text-[13px] font-semibold text-[#211d18] transition-colors hover:bg-[#ecd3a3] disabled:opacity-60"><RefreshCw size={14} className={scanning ? 'animate-spin' : ''} />{scanning ? 'Đang quét…' : 'Quét lại tủ đồ'}</button>
+            <div className="mt-2 text-center text-[11px] text-white/60">quét {ago(cat.scannedAt)} · {new Date(cat.scannedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</div>
           </div>
         </aside>
 
-        <main className="scroll min-w-0 flex-1 overflow-y-auto bg-panel">
+        <main className="scroll min-w-0 flex-1 overflow-y-auto bg-[radial-gradient(900px_500px_at_80%_-10%,#fbf6ee_0%,transparent_60%),linear-gradient(180deg,#f7f2ea,#f1e9de)]">
           {view === 'overview' && <Overview {...ctx} go={go} />}
           {view === 'library' && <Library {...ctx} kind={libKind} setKind={setLibKind} />}
           {view === 'cleanup' && <Cleanup {...ctx} />}
-          {view === 'graph' && <><PageHead title="Quan hệ" sub="Mỗi plugin chứa gì — bấm một chấm để xem chi tiết; đường đứt là trùng nội dung hoặc bị che." /><GraphView cat={cat} onOpen={setOpen} /></>}
+          {view === 'graph' && <><PageHead eyebrow="Quan hệ" title="Bên trong mỗi plugin" sub="Mỗi plugin là một cái cây: tâm là plugin, vòng trong là từng loại, vòng ngoài là từng món. Đường đứt đỏ là hai món trùng nội dung hoặc che nhau." /><GraphView cat={cat} onOpen={setOpen} /></>}
         </main>
       </div>
 
@@ -126,13 +126,15 @@ function Overview({ cat, onOpen, ask, go }: Ctx & { go: (v: View, k?: string) =>
   const warnN = cat.warnings.length + cat.items.filter((i) => i.warnings > 0).length;
   const L = cat.listing;
   const usedInvisible = skills.filter((i) => usedCount(i) > 0 && (i.status.listing === 'name-only' || i.status.listing === 'truncated')).length;
+  const unusedVisible = skills.filter((i) => usedCount(i) === 0 && (i.status.listing === 'full' || i.status.listing === 'truncated')).length;
+  const gold = usedInvisible > 0 ? { n: usedInvisible, t: 'Món anh dùng đang bị giấu', f: 'Mở Dọn tủ để trả lại mô tả cho chúng' } : { n: unusedVisible, t: 'Chưa dùng mà đang chiếm chỗ mô tả', f: 'Món anh dùng đều được thấy rõ — dọn bớt để giữ vậy' };
   const top = cat.items.filter((i) => ['skill', 'command', 'agent', 'mcp'].includes(i.kind) && usedCount(i) > 0).sort((a, b) => usedCount(b) - usedCount(a)).slice(0, 6);
   const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
-  // 12 tuần: lần Claude gọi theo loại (từ transcript — chỉ thông tin phụ).
   const W = 6; // transcript chỉ giữ ~30 ngày ⇒ 6 tuần là phần có dữ liệu thật
   const weeks = (k: string[]) => { const s = new Array(W).fill(0); for (const i of cat.items) if (k.includes(i.kind) && i.usage?.weekly) i.usage.weekly.slice(-W).forEach((v, w) => { s[w] += v; }); return s; };
   const wSkill = weeks(['skill', 'command']), wAgent = weeks(['agent']), wMcp = weeks(['mcp']);
+  const calls = [...wSkill, ...wAgent, ...wMcp].reduce((a, b) => a + b, 0);
   const labels = Array.from({ length: W }, (_, w) => { const d = new Date(Date.now() - (W - 1 - w) * 7 * 86400000); return `${d.getDate()}/${d.getMonth() + 1}`; });
 
   const tiles = [
@@ -141,94 +143,122 @@ function Overview({ cat, onOpen, ask, go }: Ctx & { go: (v: View, k?: string) =>
     { kind: 'mcp', n: countOf(cat, 'mcp'), unit: 'server', u: used(cat.items.filter((i) => i.kind === 'mcp')), total: countOf(cat, 'mcp'), note: 'đã từng gọi' },
     { kind: 'plugin', n: plugins.length, unit: 'plugin', u: plugins.filter((p) => p.status.enabled === 'yes').length, total: plugins.length, note: 'đang bật' },
   ];
+  const mix = ['skill', 'agent', 'mcp', 'hook', 'plugin'].map((k) => ({ k, n: cat.items.filter((i) => i.kind === k || (k === 'skill' && i.kind === 'command')).length })).filter((m) => m.n);
+  const mixTotal = mix.reduce((s, m) => s + m.n, 0) || 1;
+  const seen = L ? pct(L.withDescription, L.total) : 0;
+  const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <>
-      <PageHead title={<>👋 Chào anh Trí</>} sub={<>Tủ đồ có <b className="font-semibold text-ink">{cat.items.length} món</b>{L ? <>, Claude chỉ đọc được đủ mô tả của <b className="font-semibold text-ink">{L.withDescription}/{L.total}</b> skill</> : null}{usedInvisible ? <> và <b className="font-semibold text-ink">{usedInvisible} món anh dùng</b> đang bị giấu.</> : '.'}</>}
+      <PageHead eyebrow={today} title="Chào anh Trí" sub={<>Tủ đồ có <b className="font-semibold text-ink">{cat.items.length} món</b> — đây là những gì Claude thật sự nhìn thấy, dùng tới, và bỏ quên.</>}
         right={<SearchPill onClick={() => ask('')} />} />
-      <div className="px-8 py-7">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[22px] font-semibold tracking-[-0.025em]">Tổng quan tủ đồ</h2>
-          <div className="flex flex-wrap gap-2">
-            {INTENTS.map(({ label, q, icon: I }) => (
-              <button key={label} onClick={() => ask(q)} className="inline-flex h-9 items-center gap-1.5 rounded-[11px] border border-line-strong bg-white px-3 text-[13px] font-medium text-ink-2 transition-colors hover:border-[#cfd2d8] hover:text-ink"><I size={15} className="text-ink-3" />{label}</button>
-            ))}
+      <div className="space-y-5 px-9 pb-10 pt-5">
+        {/* HERO — nền ấm như nắng chiều, số mảnh thật to, thẻ trắng nổi bên phải */}
+        <section className="float-in relative overflow-hidden rounded-[34px] shadow-[0_30px_60px_-34px_rgba(80,55,30,.55)]" style={{ background: 'radial-gradient(620px 420px at 82% 8%, rgba(255,240,214,.95) 0%, transparent 62%), radial-gradient(520px 380px at 6% 115%, rgba(150,112,72,.55) 0%, transparent 62%), linear-gradient(128deg, #e2cfb4 0%, #cfb393 46%, #b39272 100%)' }}>
+          <div aria-hidden className="pointer-events-none absolute -right-24 top-10 h-72 w-72 rounded-full bg-[#fff3dc]/50 blur-3xl" />
+          <div aria-hidden className="pointer-events-none absolute -bottom-28 left-1/3 h-72 w-96 rounded-full bg-[#8a6a4a]/25 blur-3xl" />
+          <div className="relative grid gap-6 p-9 lg:grid-cols-[minmax(0,1fr)_330px]">
+            <div className="flex min-w-0 flex-col text-[#2a2118]">
+              <div className="flex items-center gap-2 text-[13.5px] font-medium text-[#4a3b2c]"><span className="h-2 w-2 rounded-full bg-[#2a2118]" />Claude đọc được đủ mô tả của</div>
+              <div className="mt-3 flex items-start">
+                <span className="num-display text-[176px] text-[#211a12]">{seen}</span>
+                <span className="mt-6 text-[56px] font-light text-[#3a2d20]">%</span>
+              </div>
+              <p className="mt-1 max-w-[460px] text-[15px] leading-[1.55] text-[#3f3225]">
+                {L ? <>skill trong danh sách thật ({L.withDescription}/{L.total}). Phần còn lại bị cắt cụt hoặc chỉ còn tên — Claude gần như không tự gọi chúng.</> : 'Chưa đọc được danh sách thật — mở một phiên Claude Code rồi quét lại.'}
+              </p>
+              <div className="mt-auto flex flex-wrap gap-2 pt-7">
+                {INTENTS.map(({ label, q, icon: I }) => (
+                  <button key={label} onClick={() => ask(q)} className="glass inline-flex h-9 items-center gap-1.5 rounded-full border border-white/60 px-3.5 text-[13px] font-medium text-[#2a2118] transition-all hover:-translate-y-px hover:bg-white/80"><I size={14} className="text-[#6b5640]" />{label}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-4">
+              <div className="glass rounded-[24px] border border-white/60 p-5 shadow-[0_18px_40px_-24px_rgba(60,40,20,.5)]">
+                <div className="flex items-baseline justify-between"><span className="text-[13px] font-medium text-ink-2">Trong tủ</span><span className="tnum text-[12px] text-ink-3">{cat.items.length} món</span></div>
+                <div className="mt-3 flex h-3 gap-[3px] overflow-hidden rounded-full">
+                  {mix.map((m) => <span key={m.k} title={`${KIND[m.k].label}: ${m.n}`} style={{ width: `${(m.n / mixTotal) * 100}%`, background: KIND[m.k].dot }} />)}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5">
+                  {mix.map((m) => <button key={m.k} onClick={() => go('library', m.k)} className="flex items-center gap-2 text-left text-[12.5px] text-ink-2 hover:text-ink"><i className="h-2 w-2 rounded-full" style={{ background: KIND[m.k].dot }} />{KIND[m.k].label}<span className="tnum ml-auto text-ink">{m.n}</span></button>)}
+                </div>
+              </div>
+              <button onClick={() => go('cleanup')} className="lift group rounded-[24px] bg-[#ecc982] p-5 text-left text-[#2a2118] shadow-[0_18px_40px_-22px_rgba(120,80,20,.6)]">
+                <div className="flex items-center justify-between text-[13px] font-medium"><span>{gold.t}</span><ArrowUpRight size={18} className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" /></div>
+                <div className="num-display mt-2 text-[64px]">{gold.n}</div>
+                <div className="mt-1 text-[12.5px] text-[#5a4526]">{gold.f}</div>
+              </button>
+            </div>
           </div>
+        </section>
+
+        {/* 4 thẻ theo loại */}
+        <div className="grid grid-cols-2 gap-5 xl:grid-cols-4">
+          {tiles.map((t, k) => {
+            const K = KIND[t.kind]; const I = K.icon; const p = pct(t.u, t.total);
+            return (
+              <button key={t.kind} onClick={() => go('library', t.kind)} className="card lift group p-6 text-left float-in" style={{ animationDelay: `${80 + k * 50}ms` }}>
+                <div className="flex items-center gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-full" style={{ background: K.bg, color: K.dot }}><I size={19} strokeWidth={2} /></span>
+                  <span className="flex-1 text-[15px] font-medium">{K.label}</span>
+                  <ArrowUpRight size={17} className="text-ink-3 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </div>
+                <div className="mt-5 flex items-baseline gap-2"><span className="num-display text-[54px]">{t.n}</span><span className="text-[13.5px] text-ink-3">{t.unit}</span></div>
+                <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-panel"><div className="h-full rounded-full" style={{ width: `${Math.max(3, p)}%`, background: K.dot }} /></div>
+                <div className="mt-2.5 flex items-center gap-2"><Delta good={p >= 30}>{p}%</Delta><span className="text-[12.5px] text-ink-2">{t.note}</span></div>
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-12 gap-5">
-          <div className="card col-span-12 grid grid-cols-2 xl:col-span-6">
-            {tiles.map((t, k) => {
-              const K = KIND[t.kind]; const I = K.icon; const p = pct(t.u, t.total);
-              return (
-                <button key={t.kind} onClick={() => go('library', t.kind)} className={`group p-6 text-left transition-colors hover:bg-panel/60 ${k % 2 ? 'border-l border-line' : ''} ${k > 1 ? 'border-t border-line' : ''} ${['rounded-tl-[22px]', 'rounded-tr-[22px]', 'rounded-bl-[22px]', 'rounded-br-[22px]'][k]}`}>
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-11 w-11 place-items-center rounded-[13px]" style={{ background: K.bg, color: K.dot }}><I size={21} strokeWidth={2} /></span>
-                    <span className="flex-1 text-[15.5px] font-semibold">{K.label}</span>
-                    <ChevronRight size={18} className="text-ink-3 transition-transform group-hover:translate-x-0.5" />
-                  </div>
-                  <div className="mt-4 flex items-baseline gap-1.5"><span className="tnum text-[32px] font-semibold tracking-[-0.03em]">{t.n}</span><span className="text-[14px] text-ink-3">{t.unit}</span></div>
-                  <div className="mt-2 flex items-center gap-2"><Delta good={p >= 30}>{p}%</Delta><span className="text-[12.5px] text-ink-2">{t.note}</span></div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="card col-span-12 flex flex-col p-6 md:col-span-6 xl:col-span-3">
-            <CardHead title="Claude thấy gì" hint="Danh sách skill thật Claude nhận" />
+          <div className="card col-span-12 flex flex-col p-6 lg:col-span-4">
+            <CardHead title="Claude thấy gì" hint="Danh sách skill thật Claude nhận lúc mở phiên" />
             {L ? (<>
               <div className="flex flex-1 items-center justify-center py-1">
-                <Donut size={196} center={`${pct(L.withDescription, L.total)}%`} sub="đủ mô tả" parts={[
-                  { value: L.withDescription, color: '#5cb88f', label: 'Đủ mô tả' },
-                  { value: L.truncated ?? 0, color: '#7c9cf2', label: 'Bị cắt cụt' },
-                  { value: L.nameOnly, color: '#f1b95b', label: 'Chỉ tên' },
+                <Donut size={208} center={`${seen}%`} sub="đủ mô tả" parts={[
+                  { value: L.withDescription, color: '#34405a', label: 'Đủ mô tả' },
+                  { value: L.truncated ?? 0, color: '#c39a4f', label: 'Bị cắt cụt' },
+                  { value: L.nameOnly, color: '#d9cbb7', label: 'Chỉ tên' },
                 ]} />
               </div>
-              <div className="mt-3 flex justify-center gap-4 text-[12.5px] text-ink-2">
-                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#5cb88f]" />Đủ {L.withDescription}</span>
-                {(L.truncated ?? 0) > 0 && <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#7c9cf2]" />Bị cắt {L.truncated}</span>}
-                {L.nameOnly > 0 && <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#f1b95b]" />Chỉ tên {L.nameOnly}</span>}
+              <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                {[['Đủ', L.withDescription, '#34405a'], ['Bị cắt', L.truncated ?? 0, '#c39a4f'], ['Chỉ tên', L.nameOnly, '#d9cbb7']].map(([l, n, c]) => (
+                  <div key={l as string} className="rounded-[16px] bg-panel py-2.5"><div className="flex items-center justify-center gap-1.5 text-[12px] text-ink-2"><i className="h-2 w-2 rounded-full" style={{ background: c as string }} />{l}</div><div className="tnum mt-0.5 text-[18px] font-medium">{n}</div></div>
+                ))}
               </div>
             </>) : <p className="text-[13px] text-ink-3">Chưa đọc được danh sách thật — mở một phiên Claude Code rồi quét lại.</p>}
           </div>
 
-          <div className="col-span-12 grid gap-5 md:col-span-6 xl:col-span-3">
+          <div className="card col-span-12 p-6 lg:col-span-8">
+            <CardHead title="Dùng nhiều nhất" hint="Anh gõ + Claude tự gọi + bộ đếm trọn đời của Claude Code"
+              right={<button onClick={() => go('library', 'all')} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-accent px-4 text-[13px] font-medium text-white shadow-[0_8px_18px_-10px_rgba(52,64,90,.7)] transition-colors hover:bg-[#2a3449]">Xem thư viện<ArrowUpRight size={15} /></button>} />
+            <div className="mb-3 flex items-baseline gap-2"><span className="num-display text-[48px]">{top.reduce((s, i) => s + usedCount(i), 0)}</span><span className="text-[13px] text-ink-3">lần gọi của 6 món đứng đầu</span></div>
+            <Bars height={230} onPick={onOpen} data={top.map((i, k) => ({ id: i.id, label: i.invocation.replace(/^[/@]/, '').split(':').pop()!, value: usedCount(i), color: k === 0 ? '#34405a' : i.kind === 'skill' || i.kind === 'command' ? '#a9b4c8' : '#dcc08c' }))} />
+          </div>
+
+          <div className="card col-span-12 p-6 lg:col-span-7">
+            <CardHead title="Hoạt động 6 tuần" hint="Lần Claude gọi — đọc từ transcript (Claude Code giữ ~30 ngày)" right={<div className="flex gap-3 text-[12.5px] text-ink-2"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#8a9bb8]" />Skill</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-accent" />Agent</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-gold" />MCP</span></div>} />
+            <div className="tnum mb-2 flex items-baseline gap-2"><span className="num-display text-[48px]">{calls}</span><span className="text-[13px] text-ink-3">lần gọi</span></div>
+            <Line labels={labels} series={[{ name: 'Skill', color: '#8a9bb8', values: wSkill }, { name: 'Agent', color: '#34405a', values: wAgent }, { name: 'MCP', color: '#c39a4f', values: wMcp }]} />
+          </div>
+
+          <div className="col-span-12 grid gap-4 lg:col-span-5">
             {[
-              { icon: EyeOff, label: 'Chưa từng dùng', n: never, foot: `${pct(never, skills.length)}% số skill` },
+              { icon: EyeOff, label: 'Chưa từng dùng', n: never, foot: `${pct(never, skills.length)}% số skill — ứng viên chỉ hiện tên` },
               { icon: Layers, label: 'Trùng nội dung', n: dup, foot: 'cặp cài ở hai chỗ' },
-              { icon: AlertTriangle, label: 'Cần để ý', n: warnN, foot: 'hỏng · cảnh báo' },
+              { icon: AlertTriangle, label: 'Cần để ý', n: warnN, foot: 'symlink hỏng · cảnh báo an ninh' },
             ].map(({ icon: I, label, n, foot }) => (
-              <button key={label} onClick={() => go('cleanup')} className="card lift flex items-center gap-4 px-5 py-4 text-left">
+              <button key={label} onClick={() => go('cleanup')} className="card lift group flex items-center gap-5 px-6 py-5 text-left">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-panel text-accent"><I size={20} /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[13.5px] text-ink-2"><I size={16} className="text-accent" />{label}</div>
-                  <div className="tnum mt-1.5 text-[24px] font-semibold tracking-[-0.03em]">{n}</div>
+                  <div className="text-[13.5px] text-ink-2">{label}</div>
                   <div className="text-[12px] text-ink-3">{foot}</div>
                 </div>
-                <ChevronRight size={18} className="text-ink-3" />
+                <span className="num-display text-[44px]">{n}</span>
+                <ArrowUpRight size={17} className="text-ink-3 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
               </button>
             ))}
-          </div>
-
-          <div className="card col-span-12 p-6 xl:col-span-7">
-            <div className="grid gap-6 md:grid-cols-[210px_minmax(0,1fr)]">
-              <div className="flex flex-col">
-                <CardHead title="Dùng nhiều nhất" />
-                <div className="tnum text-[38px] font-semibold tracking-[-0.035em]">{top.reduce((s, i) => s + usedCount(i), 0)}</div>
-                <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">lần gọi của 6 món đứng đầu — anh gõ, Claude tự gọi và bộ đếm trọn đời.</p>
-                <div className="mt-5 space-y-2 text-[13px] text-ink-2">
-                  <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-c-blue" />Skill</div>
-                  <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-c-amber" />Agent · MCP</div>
-                </div>
-                <button onClick={() => go('library', 'all')} className="mt-6 inline-flex h-10 w-fit items-center gap-2 rounded-[12px] bg-accent px-4 text-[13.5px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(62,159,118,.8)] transition-colors hover:bg-[#368d68] md:mt-auto">Xem thư viện<ChevronRight size={15} /></button>
-              </div>
-              <Bars height={250} onPick={onOpen} data={top.map((i) => ({ id: i.id, label: i.invocation.replace(/^[/@]/, '').split(':').pop()!, value: usedCount(i), color: i.kind === 'skill' || i.kind === 'command' ? '#7c9cf2' : '#f1b95b' }))} />
-            </div>
-          </div>
-
-          <div className="card col-span-12 p-6 xl:col-span-5">
-            <CardHead title="Hoạt động 6 tuần" hint="Lần Claude gọi — đọc từ transcript (Claude Code giữ ~30 ngày)" right={<div className="flex gap-3 text-[12.5px] text-ink-2"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-c-blue" />Skill</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-c-green" />Agent</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-c-amber" />MCP</span></div>} />
-            <div className="tnum mb-2 flex items-baseline gap-2"><span className="text-[30px] font-semibold tracking-[-0.03em]">{[...wSkill, ...wAgent, ...wMcp].reduce((a, b) => a + b, 0)}</span><span className="text-[13px] text-ink-3">lần gọi</span></div>
-            <Line labels={labels} series={[{ name: 'Skill', color: '#7c9cf2', values: wSkill }, { name: 'Agent', color: '#5cb88f', values: wAgent }, { name: 'MCP', color: '#f1b95b', values: wMcp }]} />
           </div>
         </div>
       </div>
@@ -242,6 +272,7 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
   const [scope, setScope] = useState('all');
   const [group, setGroup] = useState<'source' | 'purpose' | 'flat'>('purpose');
   const [sort, setSort] = useState<'name' | 'used'>('name');
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const items = useMemo(() => {
     const ql = q.toLowerCase();
     const r = cat.items.filter((i) => (kind === 'all' || i.kind === kind || (kind === 'skill' && i.kind === 'command'))
@@ -263,44 +294,85 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
     }
     return [...m.entries()].sort((a, b) => (a[0] === 'Của anh' ? -1 : b[0] === 'Của anh' ? 1 : a[0].localeCompare(b[0])));
   }, [items, group, cat]);
+  const usedN = items.filter((i) => usedCount(i) > 0).length;
 
   return (
     <>
-      <PageHead title={kind === 'all' ? 'Thư viện' : KIND[kind]?.label ?? 'Thư viện'} sub={`${items.length} món — bấm một dòng để xem chi tiết`} />
-      <div className="px-8 pt-6"><div className="card"><div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-[22px] border-b border-line bg-white px-6 py-3">
-        <div className="relative">
-          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lọc theo tên hoặc mô tả" className="h-8 w-56 rounded-md border border-line-strong bg-white pl-8 pr-2 text-[13px] outline-none transition-colors placeholder:text-ink-3 focus:border-accent focus:ring-2 focus:ring-accent/15" />
-        </div>
-        <Seg v={kind} set={setKind} opts={[['all', 'Tất cả'], ['skill', 'Skill'], ['agent', 'Agent'], ['mcp', 'MCP'], ['hook', 'Hook'], ['plugin', 'Plugin']]} />
-        <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Nơi cài" className="h-8 rounded-md border border-line bg-rail px-2 text-[12.5px] text-ink-2 outline-none hover:text-ink focus:border-accent">
-          {[['all', 'Mọi nơi'], ['user', 'Của anh'], ['project', 'Project'], ['plugin', 'Plugin'], ['claude_ai', 'claude.ai']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-        <div className="ml-auto flex gap-2">
-          <Seg v={group} set={setGroup} opts={[['purpose', 'Theo mục đích'], ['source', 'Theo nguồn'], ['flat', 'Phẳng']]} />
-          <Seg v={sort} set={setSort} opts={[['name', 'A–Z'], ['used', 'Dùng nhiều']]} />
+      <PageHead eyebrow="Thư viện" title={kind === 'all' ? 'Mọi thứ đã cài' : KIND[kind]?.label ?? 'Thư viện'}
+        sub={<><b className="font-semibold text-ink">{items.length} món</b> · {usedN} món từng dùng · bấm một thẻ để xem nó làm gì, khi nào dùng, gọi thế nào.</>} />
+      <div className="sticky top-0 z-10 px-9 pb-3 pt-4">
+        <div className="glass flex flex-wrap items-center gap-2 rounded-full border border-white/70 p-1.5 pl-4 shadow-[0_14px_30px_-22px_rgba(60,45,30,.45)]">
+          <Search size={15} className="text-ink-3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lọc theo tên hoặc mô tả" className="h-9 w-52 bg-transparent text-[13.5px] outline-none placeholder:text-ink-3" />
+          <Seg v={kind} set={setKind} opts={[['all', 'Tất cả'], ['skill', 'Skill'], ['agent', 'Agent'], ['mcp', 'MCP'], ['hook', 'Hook'], ['plugin', 'Plugin']]} />
+          <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Nơi cài" className="h-9 rounded-full border border-line bg-canvas px-3 text-[12.5px] text-ink-2 outline-none hover:text-ink focus:border-accent">
+            {[['all', 'Mọi nơi'], ['user', 'Của anh'], ['project', 'Project'], ['plugin', 'Plugin'], ['claude_ai', 'claude.ai']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Seg v={group} set={setGroup} opts={[['purpose', 'Mục đích'], ['source', 'Nguồn'], ['flat', 'Phẳng']]} />
+            <Seg v={sort} set={setSort} opts={[['name', 'A–Z'], ['used', 'Dùng nhiều']]} />
+            <div className="flex h-9 items-center rounded-full border border-line bg-panel p-0.5">
+              {([['grid', LayoutGrid, 'Lưới thẻ'], ['list', List, 'Danh sách']] as const).map(([k, I, t]) => (
+                <button key={k} title={t} aria-label={t} onClick={() => setLayout(k)} className={`grid h-full w-9 place-items-center rounded-full transition-colors ${layout === k ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink'}`}><I size={15} /></button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
-      <div className="px-6 pb-4">
-        <div className="grid grid-cols-[minmax(0,2.2fr)_110px_minmax(0,3fr)_96px_84px] gap-4 border-b border-line py-2.5 text-[12px] font-medium text-ink-3">
-          <span>Tên gọi</span><span>Loại</span><span>Mô tả</span><span>Claude thấy</span><span className="text-right">Đã dùng</span>
-        </div>
-        {!items.length && <Empty icon={<Search size={18} />} title="Không có món nào khớp bộ lọc" body="Thử bỏ bớt bộ lọc, hoặc dùng ⌘K để tìm theo nghĩa." />}
+      <div className="px-9 pb-12">
+        {!items.length && <div className="card mt-2"><Empty icon={<Search size={18} />} title="Không có món nào khớp bộ lọc" body="Thử bỏ bớt bộ lọc, hoặc dùng ⌘K để tìm theo nghĩa." /></div>}
         {groups.map(([g, list]) => (
-          <div key={g}>
-            {g && <div className="sticky top-[57px] z-[5] flex items-center gap-2 border-b border-line bg-white/95 py-2 text-[12px] font-medium text-ink-2 backdrop-blur-sm"><ChevronRight size={12} className="rotate-90 text-ink-3" />{g}<span className="tnum font-normal text-ink-3">{list.length}</span></div>}
-            {list.map((i) => <Row key={i.id} i={i} pinned={pins.has(i.id)} onOpen={onOpen} />)}
-          </div>
+          <section key={g} className="mt-5">
+            {g && <div className="mb-3 flex items-baseline gap-3"><h2 className="text-[22px]">{g}</h2><span className="tnum text-[13px] text-ink-3">{list.length} món</span><span className="ml-2 h-px flex-1 bg-line-strong/70" /></div>}
+            {layout === 'grid'
+              ? <div className="grid grid-cols-[repeat(auto-fill,minmax(258px,1fr))] gap-4">{list.map((i) => <ItemCard key={i.id} i={i} pinned={pins.has(i.id)} onOpen={onOpen} />)}</div>
+              : <div className="card px-5 py-1">
+                  <div className="grid grid-cols-[minmax(0,2.2fr)_110px_minmax(0,3fr)_96px_84px] gap-4 border-b border-line py-2.5 text-[12px] font-medium text-ink-3"><span>Tên gọi</span><span>Loại</span><span>Mô tả</span><span>Claude thấy</span><span className="text-right">Đã dùng</span></div>
+                  {list.map((i) => <Row key={i.id} i={i} pinned={pins.has(i.id)} onOpen={onOpen} />)}
+                </div>}
+          </section>
         ))}
-      </div></div></div><div className="h-8" />
+      </div>
     </>
+  );
+}
+
+/** Thẻ một món: chấm màu theo loại · tên gọi · mô tả 2 dòng · chân thẻ: nơi cài · Claude thấy · số lần dùng. */
+function ItemCard({ i, onOpen, pinned }: { i: Item; onOpen: (id: string) => void; pinned?: boolean }) {
+  const K = KIND[i.kind] ?? KIND.output_style; const I = K.icon; const n = usedCount(i);
+  const week = i.usage?.weekly?.slice(-8) ?? [];
+  const wmax = Math.max(1, ...week);
+  return (
+    <button onClick={() => onOpen(i.id)} className="card lift group flex min-h-[176px] flex-col p-5 text-left">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full" style={{ background: K.bg, color: K.dot }}><I size={18} strokeWidth={2} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-mono text-[13px] font-medium text-ink">{i.invocation}</span>
+            {pinned && <Star size={12} className="shrink-0 fill-gold text-gold" />}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink-3"><span style={{ color: K.text }}>{K.label}</span><span>·</span><span className="truncate">{where(i)}</span></div>
+        </div>
+        {i.warnings > 0 && <AlertTriangle size={14} className="shrink-0 text-[#b8664f]" />}
+      </div>
+      <p className="clamp-2 mt-3 text-[13px] leading-[1.55] text-ink-2">{i.description || <span className="text-ink-3">Không có mô tả.</span>}</p>
+      <div className="mt-auto flex items-end gap-2 pt-4">
+        {i.status.listing !== 'unknown' && <SeenPill l={i.status.listing} />}
+        {i.status.enabled === 'no' && <span className="inline-flex h-5 items-center rounded-full bg-[#f6e7e1] px-2 text-[11.5px] font-medium text-[#94493a]">Tắt</span>}
+        {i.status.effective === 'no' && i.status.enabled !== 'no' && <span className="inline-flex h-5 items-center rounded-full bg-panel px-2 text-[11.5px] font-medium text-ink-2">Bị che</span>}
+        <span className="ml-auto flex items-end gap-2">
+          {week.some((v) => v) && <span className="flex h-5 items-end gap-[2px]" aria-hidden>{week.map((v, k) => <span key={k} className="w-[3px] rounded-full" style={{ height: `${Math.max(2, (v / wmax) * 20)}px`, background: v ? K.dot : '#e5dccf' }} />)}</span>}
+          <span className="tnum text-[12.5px]">{n ? <><b className="font-semibold text-ink">{n}</b><span className="text-ink-3"> lần</span></> : <span className="text-ink-3">{i.usage ? 'chưa dùng' : '—'}</span>}</span>
+        </span>
+      </div>
+    </button>
   );
 }
 
 function Seg({ v, set, opts }: { v: string; set: (x: any) => void; opts: Array<[string, string]> }) {
   return (
-    <div className="flex h-8 items-center rounded-md border border-line bg-rail p-0.5">
-      {opts.map(([k, l]) => <button key={k} onClick={() => set(k)} className={`h-full rounded-[5px] px-2.5 text-[12.5px] transition-colors ${v === k ? 'bg-white font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,.08)]' : 'text-ink-2 hover:text-ink'}`}>{l}</button>)}
+    <div className="flex h-9 items-center rounded-full border border-line bg-panel p-0.5">
+      {opts.map(([k, l]) => <button key={k} onClick={() => set(k)} className={`h-full rounded-full px-3 text-[12.5px] transition-colors ${v === k ? 'bg-canvas font-medium text-ink shadow-[0_1px_3px_rgba(60,45,30,.12)]' : 'text-ink-2 hover:text-ink'}`}>{l}</button>)}
     </div>
   );
 }
@@ -308,13 +380,13 @@ function Seg({ v, set, opts }: { v: string; set: (x: any) => void; opts: Array<[
 function Row({ i, onOpen, pinned }: { i: Item; onOpen: (id: string) => void; pinned?: boolean }) {
   const n = usedCount(i);
   return (
-    <button onClick={() => onOpen(i.id)} className="grid w-full grid-cols-[minmax(0,2.2fr)_110px_minmax(0,3fr)_96px_84px] items-center gap-4 border-b border-line py-2 text-left transition-colors duration-100 hover:bg-rail">
+    <button onClick={() => onOpen(i.id)} className="grid w-full grid-cols-[minmax(0,2.2fr)_110px_minmax(0,3fr)_96px_84px] items-center gap-4 border-b border-line py-2.5 text-left transition-colors duration-100 last:border-b-0 hover:bg-panel/70">
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="truncate font-mono text-[12.5px] text-ink">{i.invocation}</span>
-        {pinned && <Star size={12} className="shrink-0 fill-[#f5b301] text-[#f5b301]" />}
-        {i.status.enabled === 'no' && <span className="shrink-0 rounded bg-[#fdecef] px-1 text-[11px] font-medium text-[#a8293e]">Tắt</span>}
-        {i.status.effective === 'no' && i.status.enabled !== 'no' && <span className="shrink-0 rounded bg-[#f3f3f1] px-1 text-[11px] font-medium text-ink-2">Bị che</span>}
-        {i.warnings > 0 && <AlertTriangle size={12} className="shrink-0 text-[#c98a0c]" />}
+        {pinned && <Star size={12} className="shrink-0 fill-gold text-gold" />}
+        {i.status.enabled === 'no' && <span className="shrink-0 rounded-full bg-[#f6e7e1] px-1.5 text-[11px] font-medium text-[#94493a]">Tắt</span>}
+        {i.status.effective === 'no' && i.status.enabled !== 'no' && <span className="shrink-0 rounded-full bg-panel px-1.5 text-[11px] font-medium text-ink-2">Bị che</span>}
+        {i.warnings > 0 && <AlertTriangle size={12} className="shrink-0 text-[#b8664f]" />}
       </span>
       <span><KindBadge kind={i.kind} /></span>
       <span className="truncate text-[13px] text-ink-2">{i.description}</span>
@@ -340,10 +412,10 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
   const skills = cat.items.filter((i) => i.kind === 'skill' || i.kind === 'command');
   const byId = new Map(cat.items.map((i) => [i.id, i]));
   const groups: Array<{ id: string; title: string; why: string; tone: string; items: Item[] }> = [
-    { id: 'used-invisible', title: 'Anh có dùng, nhưng Claude không đọc được đủ mô tả', why: 'Ưu tiên số một: trả lại mô tả cho chúng bằng cách chuyển đồ không dùng sang name-only.', tone: '#8f5c06', items: skills.filter((i) => usedCount(i) > 0 && (i.status.listing === 'name-only' || i.status.listing === 'truncated')) },
-    { id: 'unused-visible', title: 'Chưa từng dùng mà đang chiếm chỗ mô tả', why: 'Ứng viên chuyển sang name-only: vẫn gọi được bằng /tên, nhưng nhường ngân sách cho món anh cần.', tone: '#55554f', items: skills.filter((i) => usedCount(i) === 0 && (i.status.listing === 'full' || i.status.listing === 'truncated') && i.usage?.verdict === 'drop') },
-    { id: 'shadowed', title: 'Bị bản khác che', why: 'Cùng tên gọi ở nơi khác; bản kia đang có hiệu lực, bản này không bao giờ được dùng.', tone: '#55554f', items: cat.items.filter((i) => i.status.effective === 'no') },
-    { id: 'drop', title: 'Lâu không dùng', why: 'Không dùng quá 90 ngày, hoặc chưa từng dùng sau 14 ngày ân hạn. Không dùng ≠ vô dụng — anh quyết.', tone: '#55554f', items: skills.filter((i) => i.usage?.verdict === 'drop') },
+    { id: 'used-invisible', title: 'Anh có dùng, nhưng Claude không đọc được đủ mô tả', why: 'Ưu tiên số một: trả lại mô tả cho chúng bằng cách chuyển đồ không dùng sang name-only.', tone: '#86642a', items: skills.filter((i) => usedCount(i) > 0 && (i.status.listing === 'name-only' || i.status.listing === 'truncated')) },
+    { id: 'unused-visible', title: 'Chưa từng dùng mà đang chiếm chỗ mô tả', why: 'Ứng viên chuyển sang name-only: vẫn gọi được bằng /tên, nhưng nhường ngân sách cho món anh cần.', tone: '#5c554c', items: skills.filter((i) => usedCount(i) === 0 && (i.status.listing === 'full' || i.status.listing === 'truncated') && i.usage?.verdict === 'drop') },
+    { id: 'shadowed', title: 'Bị bản khác che', why: 'Cùng tên gọi ở nơi khác; bản kia đang có hiệu lực, bản này không bao giờ được dùng.', tone: '#5c554c', items: cat.items.filter((i) => i.status.effective === 'no') },
+    { id: 'drop', title: 'Lâu không dùng', why: 'Không dùng quá 90 ngày, hoặc chưa từng dùng sau 14 ngày ân hạn. Không dùng ≠ vô dụng — anh quyết.', tone: '#5c554c', items: skills.filter((i) => i.usage?.verdict === 'drop') },
   ];
   const dups = cat.rels.filter((r) => r.type === 'duplicate_of').map((r) => [byId.get(r.from), byId.get(r.to)]).filter(([a, b]) => a && b) as Array<[Item, Item]>;
   const broken = cat.warnings.filter((w) => /symlink hỏng|không tồn tại|hỏng/.test(w));
@@ -364,14 +436,14 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
               <button onClick={() => setOpenGroup(openGroup === g.id ? '' : g.id)} className="flex w-full items-start gap-3 px-5 py-4 text-left hover:bg-rail">
                 <ChevronRight size={16} className={`mt-0.5 shrink-0 text-ink-3 transition-transform ${openGroup === g.id ? 'rotate-90' : ''}`} />
                 <div className="min-w-0 flex-1"><div className="text-[14px] font-semibold">{g.title}</div><div className="mt-0.5 text-[13px] text-ink-3">{g.why}</div></div>
-                <span className="tnum text-[18px] font-semibold" style={{ color: g.items.length ? g.tone : '#74746d' }}>{g.items.length}</span>
+                <span className="num-display text-[34px]" style={{ color: g.items.length ? g.tone : '#786f64' }}>{g.items.length}</span>
               </button>
               {(g.id === 'unused-visible' || g.id === 'drop') && (() => {
                 const own = g.items.filter((i) => i.scope !== 'plugin' && i.override !== 'name-only' && i.override !== 'off');
                 return own.length > 0 && (
                   <div className="flex flex-wrap items-center gap-3 border-t border-line bg-panel/60 px-5 py-3 text-[12.5px] text-ink-2">
-                    <button onClick={() => review(own.map((i) => ({ type: 'skill_override', name: i.invocation.replace(/^\//, ''), value: 'name-only' })))} className="h-9 rounded-[11px] bg-accent px-3.5 text-[13px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(62,159,118,.8)] hover:bg-[#368d68]">Chuyển {own.length} món sang chỉ hiện tên</button>
-                    <button onClick={() => setSwipe(own)} className="h-9 rounded-[11px] border border-line-strong bg-white px-3.5 text-[13px] font-medium text-ink hover:bg-hover">Dọn từng món (quẹt thẻ)</button>
+                    <button onClick={() => review(own.map((i) => ({ type: 'skill_override', name: i.invocation.replace(/^\//, ''), value: 'name-only' })))} className="h-9 rounded-[11px] bg-accent px-3.5 text-[13px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(52,64,90,.55)] hover:bg-[#2a3449]">Chuyển {own.length} món sang chỉ hiện tên</button>
+                    <button onClick={() => setSwipe(own)} className="h-9 rounded-[11px] border border-line-strong bg-canvas px-3.5 text-[13px] font-medium text-ink hover:bg-hover">Dọn từng món (quẹt thẻ)</button>
                     <span>Vẫn gọi được bằng /tên — chỉ nhường chỗ mô tả.{own.length < g.items.length ? ` ${g.items.length - own.length} món của plugin (hoặc đã đặt) không đổi ở đây.` : ''}</span>
                   </div>
                 );
@@ -396,7 +468,7 @@ function Cleanup({ cat, onOpen, pins, review, hist, refresh }: Ctx) {
           </section>
           {broken.length > 0 && (
             <section className="card px-5 py-4">
-              <div className="mb-2 flex items-center gap-2 text-[14px] font-semibold"><AlertTriangle size={15} className="text-[#c98a0c]" />Hỏng <span className="tnum font-normal text-ink-3">{broken.length}</span></div>
+              <div className="mb-2 flex items-center gap-2 text-[14px] font-semibold"><AlertTriangle size={15} className="text-[#b8664f]" />Hỏng <span className="tnum font-normal text-ink-3">{broken.length}</span></div>
               <div className="space-y-1 text-[13px] text-ink-2">{broken.map((w) => <div key={w} className="truncate">{w.replace(/\/Users\/[^/]+/, '~')}</div>)}</div>
             </section>
           )}
@@ -421,12 +493,12 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
   const label = (v: string) => ({ yes: 'Có', no: 'Không', unknown: 'Chưa rõ', keep: 'Giữ', review: 'Xem lại', drop: 'Cân nhắc bỏ', new: 'Mới cài' } as Record<string, string>)[v] ?? v;
 
   return (
-    <div className="fade-in fixed inset-0 z-30 flex justify-end bg-[#1d1d1b]/20" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="sheet-in scroll h-full w-[min(720px,94vw)] overflow-y-auto border-l border-line bg-white shadow-[-12px_0_40px_rgba(16,24,40,.08)]">
-        <div className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b border-line bg-white/95 px-6 backdrop-blur-sm">
+    <div className="fade-in fixed inset-0 z-30 flex justify-end bg-[#211d18]/20" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="sheet-in scroll h-full w-[min(720px,94vw)] overflow-y-auto border-l border-line bg-canvas shadow-[-12px_0_40px_rgba(16,24,40,.08)]">
+        <div className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b border-line bg-canvas/95 px-6 backdrop-blur-sm">
           {o && <><KindBadge kind={o.kind} /><span className="text-[13px] text-ink-3">{where(o)}{o.version ? ` · v${o.version}` : ''}</span></>}
           <div className="ml-auto flex items-center gap-1">
-            {o && <Button variant="ghost" onClick={() => togglePin(id)} title="Ghim lên thanh bên, ưu tiên khi tìm"><Star size={14} className={pins.has(id) ? 'fill-[#f5b301] text-[#f5b301]' : ''} />{pins.has(id) ? 'Đã ghim' : 'Ghim'}</Button>}
+            {o && <Button variant="ghost" onClick={() => togglePin(id)} title="Ghim lên thanh bên, ưu tiên khi tìm"><Star size={14} className={pins.has(id) ? 'fill-gold text-gold' : ''} />{pins.has(id) ? 'Đã ghim' : 'Ghim'}</Button>}
             <Button variant="ghost" onClick={onClose} title="Đóng (Esc)"><X size={15} /></Button>
           </div>
         </div>
@@ -439,7 +511,7 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
             {howTo && (
               <div className="mt-5 flex items-center gap-2 rounded-lg border border-line bg-rail p-1.5 pl-3">
                 <code className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{howTo}</code>
-                <Button onClick={() => { copy(o.invocation ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? <><Check size={14} className="text-[#0a7550]" />Đã copy</> : <><Copy size={14} />Copy</>}</Button>
+                <Button onClick={() => { copy(o.invocation ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? <><Check size={14} className="text-[#4f6840]" />Đã copy</> : <><Copy size={14} />Copy</>}</Button>
               </div>
             )}
 
@@ -462,14 +534,14 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
                 <h3 className="flex items-center gap-1.5 text-[14px] font-semibold"><Sparkles size={15} className="text-accent" />Hiểu nhanh</h3>
                 {!d.knowledge && ['skill', 'agent', 'command'].includes(o.kind) && <Button variant="primary" disabled={busy} onClick={enrich}>{busy ? <><RefreshCw size={13} className="animate-spin" />Đang đọc… ~10 giây</> : <><Sparkles size={13} />Tóm tắt bằng AI</>}</Button>}
               </div>
-              {aiErr && <p className="mb-2 text-[13px] text-[#a8293e]">Chưa tóm được: {aiErr}. Thử lại sau ít phút.</p>}
+              {aiErr && <p className="mb-2 text-[13px] text-[#94493a]">Chưa tóm được: {aiErr}. Thử lại sau ít phút.</p>}
               {d.knowledge ? (
                 <div className="rounded-xl border border-line p-5 text-[13.5px] leading-[1.65]">
                   <p>{d.knowledge.summary}</p>
-                  {d.knowledge.whenToUse.length > 0 && <KList title="Khi nào dùng" color="#0a7550" items={d.knowledge.whenToUse} />}
-                  {d.knowledge.whenNotToUse.length > 0 && <KList title="Khi nào không" color="#a8293e" items={d.knowledge.whenNotToUse} />}
+                  {d.knowledge.whenToUse.length > 0 && <KList title="Khi nào dùng" color="#4f6840" items={d.knowledge.whenToUse} />}
+                  {d.knowledge.whenNotToUse.length > 0 && <KList title="Khi nào không" color="#94493a" items={d.knowledge.whenNotToUse} />}
                   {d.knowledge.howToInvoke && <div className="mt-4"><div className="text-[12px] font-semibold text-ink-3">Cách gọi</div><p className="mt-1 text-ink-2">{d.knowledge.howToInvoke}</p></div>}
-                  {d.knowledge.limits.length > 0 && <KList title="Giới hạn" color="#55554f" items={d.knowledge.limits} />}
+                  {d.knowledge.limits.length > 0 && <KList title="Giới hạn" color="#5c554c" items={d.knowledge.limits} />}
                   <p className="mt-4 border-t border-line pt-3 text-[12px] text-ink-3">AI ({d.knowledge.model}) tóm từ nội dung gốc {ago(d.knowledge.at)} — đây là diễn giải, đối chiếu nội dung gốc bên dưới.</p>
                 </div>
               ) : <p className="text-[13px] text-ink-3">Chưa có. AI sẽ đọc toàn bộ nội dung và viết lại bằng tiếng Việt: làm gì, khi nào dùng, khi nào không, cách gọi, giới hạn.</p>}
@@ -480,9 +552,9 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
                 <h3 className="mb-2 text-[14px] font-semibold">Sức khoẻ</h3>
                 <div className="space-y-1.5 text-[13px]">
                   {d.security && (d.security.verdict === 'PASS'
-                    ? <div className="flex items-center gap-2 text-[#0a7550]"><ShieldCheck size={15} />Quét an ninh sạch (13 luật)</div>
-                    : <div className={`flex gap-2 ${d.security.verdict === 'RISK' ? 'text-[#a8293e]' : 'text-[#8f5c06]'}`}><ShieldAlert size={15} className="mt-0.5 shrink-0" /><span>{d.security.verdict === 'RISK' ? 'Rủi ro' : 'Nên xem lại'}: {d.security.findings.slice(0, 4).map((f) => `${f.rule} (dòng ${f.line})`).join(' · ')}</span></div>)}
-                  {o.warnings.map((w: string) => <div key={w} className="flex gap-2 text-[#8f5c06]"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{w}</div>)}
+                    ? <div className="flex items-center gap-2 text-[#4f6840]"><ShieldCheck size={15} />Quét an ninh sạch (13 luật)</div>
+                    : <div className={`flex gap-2 ${d.security.verdict === 'RISK' ? 'text-[#94493a]' : 'text-[#86642a]'}`}><ShieldAlert size={15} className="mt-0.5 shrink-0" /><span>{d.security.verdict === 'RISK' ? 'Rủi ro' : 'Nên xem lại'}: {d.security.findings.slice(0, 4).map((f) => `${f.rule} (dòng ${f.line})`).join(' · ')}</span></div>)}
+                  {o.warnings.map((w: string) => <div key={w} className="flex gap-2 text-[#86642a]"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{w}</div>)}
                   {d.lint.map((w) => <div key={w} className="flex gap-2 text-ink-2"><EyeOff size={15} className="mt-0.5 shrink-0 text-ink-3" />{w}</div>)}
                 </div>
               </section>
@@ -508,7 +580,7 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
               <h3 className="mb-2 text-[14px] font-semibold">Kỹ thuật</h3>
               <dl className="grid grid-cols-[132px_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
                 {['allowed-tools', 'tools', 'model', 'argument-hint', 'event', 'matcher', 'type', 'transport', 'command', 'url', 'envKeys', 'headerKeys', 'disabledInProjects', 'authed'].filter((k) => o.meta?.[k] != null).map((k) => <><dt key={k} className="text-ink-3">{k}</dt><dd className="break-all font-mono">{typeof o.meta[k] === 'string' ? o.meta[k] : JSON.stringify(o.meta[k])}</dd></>)}
-                <dt className="text-ink-3">File</dt><dd className="break-all font-mono">{o.realPath && o.realPath !== o.path ? o.realPath : o.path}{String(o.path).startsWith('/') && <button onClick={() => api.open(o.id)} className="ml-2 inline-flex h-6 items-center gap-1 rounded-[7px] border border-line-strong bg-white px-2 font-sans text-[11.5px] font-medium text-ink-2 hover:bg-hover"><FolderOpen size={12} />Hiện trong Finder</button>}</dd>
+                <dt className="text-ink-3">File</dt><dd className="break-all font-mono">{o.realPath && o.realPath !== o.path ? o.realPath : o.path}{String(o.path).startsWith('/') && <button onClick={() => api.open(o.id)} className="ml-2 inline-flex h-6 items-center gap-1 rounded-[7px] border border-line-strong bg-canvas px-2 font-sans text-[11.5px] font-medium text-ink-2 hover:bg-hover"><FolderOpen size={12} />Hiện trong Finder</button>}</dd>
                 {d.files.length > 0 && <><dt className="text-ink-3">Bên trong</dt><dd className="font-mono text-ink-2">{d.files.map((f) => f.path).join(' · ')}</dd></>}
               </dl>
             </section>
@@ -562,8 +634,8 @@ function Palette({ initial, onClose, onOpen }: { initial: string; pins: Set<stri
   };
   let idx = -1;
   return (
-    <div className="fade-in fixed inset-0 z-40 flex items-start justify-center bg-[#1d1d1b]/25 pt-[11vh]" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="pop-in w-[min(680px,94vw)] overflow-hidden rounded-xl border border-line-strong bg-white shadow-[0_24px_64px_rgba(16,24,40,.18),0_2px_6px_rgba(16,24,40,.06)]">
+    <div className="fade-in fixed inset-0 z-40 flex items-start justify-center bg-[#211d18]/25 pt-[11vh]" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="pop-in w-[min(680px,94vw)] overflow-hidden rounded-xl border border-line-strong bg-canvas shadow-[0_24px_64px_rgba(16,24,40,.18),0_2px_6px_rgba(16,24,40,.06)]">
         <div className="flex items-center gap-3 border-b border-line px-4">
           <Search size={17} className="text-ink-3" />
           <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì?" className="h-[52px] flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3" />
@@ -591,7 +663,7 @@ function Palette({ initial, onClose, onOpen }: { initial: string; pins: Set<stri
                     <span className="mt-0.5"><KindIcon kind={r.kind} size={16} /></span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2"><span className="truncate font-mono text-[13px] font-medium text-ink">{r.invocation}</span>
-                        {r.status.listing === 'name-only' && <SeenPill l="name-only" />}{r.status.enabled === 'no' && <span className="rounded bg-[#fdecef] px-1 text-[11px] font-medium text-[#a8293e]">Tắt</span>}</span>
+                        {r.status.listing === 'name-only' && <SeenPill l="name-only" />}{r.status.enabled === 'no' && <span className="rounded-full bg-[#f6e7e1] px-1.5 text-[11px] font-medium text-[#94493a]">Tắt</span>}</span>
                       {r.description && <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{r.description}</span>}
                       <span className="mt-0.5 block truncate text-[11.5px] text-ink-3">{where(r)} · {r.why}</span>
                     </span>
@@ -622,7 +694,7 @@ function Skeleton() {
 /** Nút hành động trên trang chi tiết — mọi nút chỉ mở hộp xem trước, chưa ghi gì. */
 function ActionsRow({ o, review }: { o: any; review: (ops: Op[]) => void }) {
   const name = String(o.invocation ?? '').replace(/^[/@]/, '');
-  const btn = 'h-9 rounded-[11px] border border-line-strong bg-white px-3 text-[13px] font-medium text-ink hover:bg-hover';
+  const btn = 'h-9 rounded-[11px] border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink hover:bg-hover';
   const cur = o.meta?.skillOverride as string | undefined;
   if ((o.kind === 'skill' || o.kind === 'command') && !(o.pluginId && !String(o.pluginId).endsWith('@skills-dir'))) return (
     <div className="mt-5 flex flex-wrap items-center gap-2">

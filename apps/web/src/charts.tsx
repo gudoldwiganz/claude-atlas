@@ -18,8 +18,8 @@ export function Donut({ parts, center, sub, size = 200, stroke = 30 }: { parts: 
           return el;
         })}
       </g>
-      <text x="50%" y="39%" textAnchor="middle" fill="#6e7380" fontSize="12">{sub}</text>
-      <text x="50%" y="59%" textAnchor="middle" fill="#16181d" fontSize="34" fontWeight="600" letterSpacing="-0.5">{center}</text>
+      <text x="50%" y="40%" textAnchor="middle" fill="#786f64" fontSize="12">{sub}</text>
+      <text x="50%" y="61%" textAnchor="middle" fill="#211d18" fontSize="40" fontWeight="300" letterSpacing="-1.5">{center}</text>
     </svg>
   );
 }
@@ -33,7 +33,7 @@ export function Bars({ data, height = 230, onPick }: { data: Array<{ label: stri
         return (
           <button key={d.id} onClick={() => onPick?.(d.id)} title={d.label} className="group flex min-w-0 flex-1 flex-col items-center gap-2">
             <div className="grow relative w-full rounded-[18px] transition-[filter] group-hover:brightness-[1.04]" style={{ height: h, background: `linear-gradient(180deg, ${d.color} 0%, ${d.color}cc 100%)`, animationDelay: `${i * 60}ms` }}>
-              <span className="tnum absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-white px-2.5 py-1 text-[12.5px] font-semibold text-ink shadow-[0_2px_6px_rgba(22,24,29,.1)]">{d.value}</span>
+              <span className="tnum absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-canvas px-2.5 py-1 text-[12.5px] font-semibold text-ink shadow-[0_2px_6px_rgba(22,24,29,.1)]">{d.value}</span>
             </div>
             <span className="w-full truncate text-center font-mono text-[11px] text-ink-3">{d.label}</span>
           </button>
@@ -69,13 +69,13 @@ export function Line({ series, labels, height = 190 }: { series: Array<{ name: s
       {labels.map((l, i) => (
         <g key={i} onMouseEnter={() => setHover(i)}>
           <rect x={x(i) - (W / n) / 2} y={0} width={W / n} height={H} fill="transparent" />
-          {(n <= 8 || i % 2 === 1) && <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6e7380">{l}</text>}
+          {(n <= 8 || i % 2 === 1) && <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#786f64">{l}</text>}
           {i === hover && <line x1={x(i)} x2={x(i)} y1={pad.t} y2={H - pad.b} stroke="#c9ccd2" strokeDasharray="3 4" />}
         </g>
       ))}
       {hover != null && (
         <g transform={`translate(${Math.min(W - 130, Math.max(4, x(hover) - 60))},${4})`}>
-          <rect width="124" height={18 + series.length * 16} rx="9" fill="#16181d" />
+          <rect width="124" height={18 + series.length * 16} rx="9" fill="#211d18" />
           {series.map((s, k) => <text key={s.name} x="10" y={16 + k * 16} fontSize="11" fill="#fff"><tspan fill={s.color}>●</tspan> {s.name}: {s.values[hover]}</text>)}
         </g>
       )}
