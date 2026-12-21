@@ -1,3 +1,17 @@
+> **🤖 Copy this to your agent** (Claude Code, Codex…) — nó tự cài, tự build, tự kiểm, anh không phải gõ gì:
+>
+> ```text
+> Install Claude Atlas for me: https://github.com/gudoldwiganz/claude-atlas
+> 1. Make sure Node >= 24 is available (`node -v`); if not, install Node 24+ first.
+> 2. git clone https://github.com/gudoldwiganz/claude-atlas.git ~/claude-atlas
+>    (if that folder already exists: cd into it and `git pull`).
+> 3. cd ~/claude-atlas && bash scripts/setup.sh   — installs deps, builds the web UI,
+>    runs the first read-only scan, links the /atlas skill, builds the macOS launcher.
+> 4. Verify: `npm test` passes, then start `npm run serve` in the background and confirm
+>    the URL it prints responds (curl it). Tell me that URL and any step that failed, with its output.
+> Do not edit anything in ~/.claude except the ~/.claude/skills/atlas symlink the setup script creates.
+> ```
+
 <div align="center">
 
 # 🧭 Claude Atlas
