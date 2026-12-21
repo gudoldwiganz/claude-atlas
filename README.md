@@ -518,17 +518,6 @@ Tài liệu sâu hơn: [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md) · [`docs/
 
 ## 🙏 Đứng trên vai người khác
 
-Atlas lấy điểm mạnh từ việc **đọc source** của nhiều dự án mở:
-- **skill-issue**: benchmark cách tìm
-- **meta-router**: EmbeddingGemma, fail-open
-- **skills-viewer**: tách anh gõ / Claude gọi
-- **agent-hud**: `skillOverrides`, `settings.local.json`
-- **claude-usage**: `deferred_tools_delta`
-- **ccmcp**: ghi file an toàn
-- **ccaudit**: nhật ký hoàn tác được
-- **skills-janitor**: luật an ninh
-- **claude-dashboard**: bảo mật server
-
 Danh sách đầy đủ ở [`docs/RESEARCH-NOTES.md`](docs/RESEARCH-NOTES.md).
 
 ## Giấy phép
