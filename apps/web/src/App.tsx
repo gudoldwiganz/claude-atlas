@@ -5,7 +5,7 @@ import {
   Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List,
 } from 'lucide-react';
 import { api, type CatalogRes, type Detail, type Item } from './api';
-import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, copy, usedCount, where } from './ui';
+import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, usedCount, where } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
 import { ReviewDialog, History } from './Actions';
@@ -273,13 +273,31 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
   const [group, setGroup] = useState<'source' | 'purpose' | 'flat'>('purpose');
   const [sort, setSort] = useState<'name' | 'used'>('name');
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  // Tìm theo NGHĨA (cùng máy với ⌘K) + vẫn giữ khớp chữ, để gõ tên đúng vẫn ra.
+  const [sem, setSem] = useState<{ q: string; rank: Map<string, number>; why: Map<string, string> }>();
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const qq = q.trim();
+    if (!qq) { setSem(undefined); return; }
+    setSearching(true);
+    const t = setTimeout(() => api.find(qq, kind === 'all' ? undefined : kind, 60)
+      .then((r) => setSem({ q: qq, rank: new Map(r.map((h, n) => [h.id, n])), why: new Map(r.map((h) => [h.id, h.why ?? ''])) }))
+      .catch(() => setSem(undefined)).finally(() => setSearching(false)), 280);
+    return () => clearTimeout(t);
+  }, [q, kind]);
   const items = useMemo(() => {
-    const ql = q.toLowerCase();
+    const ql = q.trim().toLowerCase();
+    const rank = sem?.q === q.trim() ? sem.rank : undefined;
     const r = cat.items.filter((i) => (kind === 'all' || i.kind === kind || (kind === 'skill' && i.kind === 'command'))
       && (scope === 'all' || (scope === 'project' ? i.scope === 'project' || i.scope === 'local' : i.scope === scope))
-      && (!ql || i.invocation.toLowerCase().includes(ql) || (i.description ?? '').toLowerCase().includes(ql)));
+      && (!ql || rank?.has(i.id) || i.invocation.toLowerCase().includes(ql) || (i.description ?? '').toLowerCase().includes(ql)));
+    if (ql && sort === 'name') {
+      // Đang tìm: món hợp nhất lên đầu (theo nghĩa), rồi tới món chỉ trùng chữ.
+      const score = (i: Item) => rank?.get(i.id) ?? 1000 + (i.invocation.toLowerCase().includes(ql) ? 0 : 1);
+      return [...r].sort((a, b) => score(a) - score(b) || a.invocation.localeCompare(b.invocation));
+    }
     return [...r].sort(sort === 'used' ? (a, b) => usedCount(b) - usedCount(a) : (a, b) => a.invocation.localeCompare(b.invocation));
-  }, [cat, q, kind, scope, sort]);
+  }, [cat, q, kind, scope, sort, sem]);
   const groups = useMemo(() => {
     if (group === 'flat') return [['', items]] as Array<[string, Item[]]>;
     const m = new Map<string, Item[]>();
@@ -288,12 +306,14 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
       for (const i of items) { const g = label.get(i.purpose ?? '') ?? 'Khác'; m.set(g, [...(m.get(g) ?? []), i]); }
       return [...m.entries()].sort((a, b) => (a[0] === 'Khác' ? 1 : b[0] === 'Khác' ? -1 : b[1].length - a[1].length));
     }
-    for (const i of items) {
-      const g = i.pluginId ? `Plugin · ${i.pluginId.replace(/@.*/, '')}` : i.projectRoot ? `Project · ${i.projectRoot.split('/').slice(-1)[0]}` : i.scope === 'claude_ai' ? 'claude.ai' : 'Của anh';
-      m.set(g, [...(m.get(g) ?? []), i]);
-    }
-    return [...m.entries()].sort((a, b) => (a[0] === 'Của anh' ? -1 : b[0] === 'Của anh' ? 1 : a[0].localeCompare(b[0])));
+    // Theo BỘ: mỗi plugin / mỗi repo cài rời (vd bộ game dev) / mỗi project là một nhóm riêng.
+    const meta = new Map<string, ReturnType<typeof bundleOf>>();
+    for (const i of items) { const b = bundleOf(i); meta.set(b.id, b); m.set(b.id, [...(m.get(b.id) ?? []), i]); }
+    return [...m.entries()].sort((a, b) => meta.get(a[0])!.order - meta.get(b[0])!.order || b[1].length - a[1].length);
   }, [items, group, cat]);
+  const bundleMeta = useMemo(() => new Map(items.map((i) => { const b = bundleOf(i); return [b.id, b] as const; })), [items]);
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const toggleFold = (g: string) => setFolded((f) => { const n = new Set(f); n.has(g) ? n.delete(g) : n.add(g); return n; });
   const usedN = items.filter((i) => usedCount(i) > 0).length;
 
   return (
@@ -303,13 +323,14 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
       <div className="sticky top-0 z-10 px-9 pb-3 pt-4">
         <div className="glass flex flex-wrap items-center gap-2 rounded-full border border-white/70 p-1.5 pl-4 shadow-[0_14px_30px_-22px_rgba(60,45,30,.45)]">
           <Search size={15} className="text-ink-3" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lọc theo tên hoặc mô tả" className="h-9 w-52 bg-transparent text-[13.5px] outline-none placeholder:text-ink-3" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo việc muốn làm, vd: làm game 3D" className="h-9 w-72 bg-transparent text-[13.5px] outline-none placeholder:text-ink-3" />
+          {searching ? <RefreshCw size={13} className="animate-spin text-ink-3" /> : q && <button onClick={() => setQ('')} aria-label="Xoá" className="text-ink-3 hover:text-ink"><X size={14} /></button>}
           <Seg v={kind} set={setKind} opts={[['all', 'Tất cả'], ['skill', 'Skill'], ['agent', 'Agent'], ['mcp', 'MCP'], ['hook', 'Hook'], ['plugin', 'Plugin']]} />
           <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Nơi cài" className="h-9 rounded-full border border-line bg-canvas px-3 text-[12.5px] text-ink-2 outline-none hover:text-ink focus:border-accent">
             {[['all', 'Mọi nơi'], ['user', 'Của anh'], ['project', 'Project'], ['plugin', 'Plugin'], ['claude_ai', 'claude.ai']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <div className="ml-auto flex flex-wrap gap-2">
-            <Seg v={group} set={setGroup} opts={[['purpose', 'Mục đích'], ['source', 'Nguồn'], ['flat', 'Phẳng']]} />
+            <Seg v={group} set={setGroup} opts={[['purpose', 'Mục đích'], ['source', 'Theo bộ'], ['flat', 'Phẳng']]} />
             <Seg v={sort} set={setSort} opts={[['name', 'A–Z'], ['used', 'Dùng nhiều']]} />
             <div className="flex h-9 items-center rounded-full border border-line bg-panel p-0.5">
               {([['grid', LayoutGrid, 'Lưới thẻ'], ['list', List, 'Danh sách']] as const).map(([k, I, t]) => (
@@ -323,8 +344,10 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
         {!items.length && <div className="card mt-2"><Empty icon={<Search size={18} />} title="Không có món nào khớp bộ lọc" body="Thử bỏ bớt bộ lọc, hoặc dùng ⌘K để tìm theo nghĩa." /></div>}
         {groups.map(([g, list]) => (
           <section key={g} className="mt-5">
-            {g && <div className="mb-3 flex items-baseline gap-3"><h2 className="text-[22px]">{g}</h2><span className="tnum text-[13px] text-ink-3">{list.length} món</span><span className="ml-2 h-px flex-1 bg-line-strong/70" /></div>}
-            {layout === 'grid'
+            {g && group === 'source' && bundleMeta.get(g) ? (
+              <BundleHead b={bundleMeta.get(g)!} list={list} folded={folded.has(g)} onFold={() => toggleFold(g)} />
+            ) : g && <div className="mb-3 flex items-baseline gap-3"><h2 className="text-[22px]">{g}</h2><span className="tnum text-[13px] text-ink-3">{list.length} món</span><span className="ml-2 h-px flex-1 bg-line-strong/70" /></div>}
+            {folded.has(g) ? null : layout === 'grid'
               ? <div className="grid grid-cols-[repeat(auto-fill,minmax(258px,1fr))] gap-4">{list.map((i) => <ItemCard key={i.id} i={i} pinned={pins.has(i.id)} onOpen={onOpen} />)}</div>
               : <div className="card px-5 py-1">
                   <div className="grid grid-cols-[minmax(0,2.2fr)_110px_minmax(0,3fr)_96px_84px] gap-4 border-b border-line py-2.5 text-[12px] font-medium text-ink-3"><span>Tên gọi</span><span>Loại</span><span>Mô tả</span><span>Claude thấy</span><span className="text-right">Đã dùng</span></div>
@@ -334,6 +357,28 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
         ))}
       </div>
     </>
+  );
+}
+
+/** Đầu nhóm "Theo bộ": tên bộ to · nó là gì · đếm theo loại · gập/mở. */
+function BundleHead({ b, list, folded, onFold }: { b: ReturnType<typeof bundleOf>; list: Item[]; folded: boolean; onFold: () => void }) {
+  const counts = ['skill', 'agent', 'mcp', 'hook', 'plugin', 'output_style'].map((k) => [k, list.filter((i) => (k === 'skill' ? i.kind === 'skill' || i.kind === 'command' : i.kind === k)).length] as const).filter(([, n]) => n);
+  const isGame = /game/i.test(b.label);
+  return (
+    <button onClick={onFold} className="glass mb-3 flex w-full items-center gap-4 rounded-[22px] border border-white/70 px-5 py-4 text-left shadow-[0_14px_30px_-24px_rgba(60,45,30,.45)] transition-colors hover:bg-white/60">
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-accent-soft text-accent">
+        {isGame ? <Gamepad2 size={20} /> : b.type === 'plugin' ? <Layers size={19} /> : b.type === 'project' ? <FolderOpen size={19} /> : b.type === 'repo' ? <LibraryIcon size={19} /> : <Sparkles size={19} />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-3"><span className="truncate text-[21px] text-ink">{b.label}</span><span className="tnum text-[13px] text-ink-3">{list.length} món</span></span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
+          {b.sub && <span>{b.sub}</span>}
+          {counts.map(([k, n]) => <span key={k} className="inline-flex items-center gap-1"><KindIcon kind={k} size={12} />{n} {KIND[k]?.label.toLowerCase() ?? k}</span>)}
+          {b.url && <a href={b.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-0.5 text-accent hover:underline">GitHub<ArrowUpRight size={12} /></a>}
+        </span>
+      </span>
+      <ChevronRight size={18} className={`shrink-0 text-ink-3 transition-transform ${folded ? '' : 'rotate-90'}`} />
+    </button>
   );
 }
 
@@ -494,7 +539,7 @@ function DetailSheet({ id, cat, pins, togglePin, onOpen, onClose, onEnriched, re
 
   return (
     <div className="fade-in fixed inset-0 z-30 flex justify-end bg-[#211d18]/20" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="sheet-in scroll h-full w-[min(720px,94vw)] overflow-y-auto border-l border-line bg-canvas shadow-[-12px_0_40px_rgba(16,24,40,.08)]">
+      <div onClick={(e) => e.stopPropagation()} className="sheet-in scroll h-full w-[min(900px,94vw)] overflow-y-auto border-l border-line bg-canvas shadow-[-12px_0_40px_rgba(16,24,40,.08)]">
         <div className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b border-line bg-canvas/95 px-6 backdrop-blur-sm">
           {o && <><KindBadge kind={o.kind} /><span className="text-[13px] text-ink-3">{where(o)}{o.version ? ` · v${o.version}` : ''}</span></>}
           <div className="ml-auto flex items-center gap-1">
@@ -609,73 +654,124 @@ function Palette({ initial, onClose, onOpen }: { initial: string; pins: Set<stri
   const [res, setRes] = useState<Item[]>([]);
   const [sel, setSel] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [by, setBy] = useState<'bundle' | 'kind'>('bundle');
+  const [copied, setCopied] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { inp.current?.focus(); }, []);
   useEffect(() => {
     if (!q.trim()) { setRes([]); return; }
     setLoading(true);
-    const t = setTimeout(() => api.find(q).then((r) => { setRes(r); setSel(0); }).finally(() => setLoading(false)), 250);
+    const t = setTimeout(() => api.find(q, undefined, 40).then((r) => { setRes(r); setSel(0); }).finally(() => setLoading(false)), 250);
     return () => clearTimeout(t);
   }, [q]);
-  // Nhóm theo loại, giữ thứ tự xếp hạng bên trong mỗi nhóm.
+  // Nhóm theo BỘ (mặc định) hoặc theo loại; nhóm nào chứa món hợp nhất đứng trước, thứ tự xếp hạng giữ nguyên bên trong.
   const grouped = useMemo(() => {
-    const order = ['skill', 'agent', 'mcp', 'hook', 'plugin', 'output_style'];
-    const g = new Map<string, Item[]>();
-    for (const r of res) { const k = r.kind === 'command' ? 'skill' : r.kind; g.set(k, [...(g.get(k) ?? []), r]); }
-    return order.filter((k) => g.has(k)).map((k) => [k, g.get(k)!] as const);
-  }, [res]);
-  const flat = grouped.flatMap(([, l]) => l);
+    const g = new Map<string, { title: string; sub?: string; icon: React.ReactNode; items: Item[] }>();
+    for (const r of res) {
+      let id: string, title: string, sub: string | undefined, icon: React.ReactNode;
+      if (by === 'kind') { id = r.kind === 'command' ? 'skill' : r.kind; title = KIND[id]?.label ?? id; icon = <KindIcon kind={id} size={14} />; }
+      else { const b = bundleOf(r); id = b.id; title = b.label; sub = b.type === 'repo' ? 'bộ cài rời' : b.type === 'plugin' ? 'plugin' : b.type === 'project' ? 'project' : undefined; icon = /game/i.test(b.label) ? <Gamepad2 size={14} /> : <Layers size={14} />; }
+      if (!g.has(id)) g.set(id, { title, sub, icon, items: [] });
+      g.get(id)!.items.push(r);
+    }
+    return [...g.entries()];
+  }, [res, by]);
+  const flat = grouped.flatMap(([, x]) => x.items);
+  const cur = flat[sel];
   useEffect(() => { list.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }, [sel]);
+  useEffect(() => { setCopied(false); }, [sel]);
+  // Danh sách chỉ mang 260 ký tự mô tả; phần xem trước tải bản ĐẦY ĐỦ của món đang chọn (nhớ lại, không tải lại).
+  const [full, setFull] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!cur || full[cur.id] !== undefined || (cur.description ?? '').length < 260) return;
+    const t = setTimeout(() => api.item(cur.id).then((d) => setFull((f) => ({ ...f, [cur.id]: d.item?.description ?? '' }))).catch(() => {}), 120);
+    return () => clearTimeout(t);
+  }, [cur, full]);
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, flat.length - 1)); }
     if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
-    if (e.key === 'Enter' && flat[sel]) onOpen(flat[sel].id);
+    if (e.key === 'Enter' && cur) onOpen(cur.id);
+    if (e.key === 'Escape') onClose();
   };
+  const pct = (r: Item) => (r.sim ? Math.round(r.sim * 100) : undefined);
   let idx = -1;
   return (
-    <div className="fade-in fixed inset-0 z-40 flex items-start justify-center bg-[#211d18]/25 pt-[11vh]" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="pop-in w-[min(680px,94vw)] overflow-hidden rounded-xl border border-line-strong bg-canvas shadow-[0_24px_64px_rgba(16,24,40,.18),0_2px_6px_rgba(16,24,40,.06)]">
-        <div className="flex items-center gap-3 border-b border-line px-4">
-          <Search size={17} className="text-ink-3" />
-          <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì?" className="h-[52px] flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3" />
-          {loading && <RefreshCw size={14} className="animate-spin text-ink-3" />}
+    <div className="fade-in fixed inset-0 z-40 flex items-start justify-center bg-[#211d18]/30 pt-[6vh]" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="pop-in flex h-[84vh] w-[min(1180px,95vw)] flex-col overflow-hidden rounded-[24px] border border-line-strong bg-canvas shadow-[0_30px_80px_rgba(16,24,40,.22),0_2px_6px_rgba(16,24,40,.06)]">
+        <div className="flex items-center gap-3 border-b border-line px-6">
+          <Search size={20} className="text-ink-3" />
+          <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì? vd: làm game platformer, sửa lỗi web trắng trang…" className="h-[68px] flex-1 bg-transparent text-[18px] outline-none placeholder:text-ink-3" />
+          {loading && <RefreshCw size={16} className="animate-spin text-ink-3" />}
+          {res.length > 0 && <span className="tnum text-[12.5px] text-ink-3">{res.length} món</span>}
+          {res.length > 0 && <Seg v={by} set={setBy} opts={[['bundle', 'Theo bộ'], ['kind', 'Theo loại']]} />}
         </div>
-        <div ref={list} className="scroll max-h-[58vh] overflow-y-auto p-1.5">
-          {!q && (
-            <div className="p-2">
-              <div className="px-2 pb-1.5 text-[12px] font-medium text-ink-3">Thử hỏi</div>
+        {!q ? (
+          <div className="scroll flex-1 overflow-y-auto p-6">
+            <div className="pb-3 text-[13px] font-medium text-ink-3">Thử hỏi theo việc, không cần nhớ tên</div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
               {INTENTS.map(({ label, q: iq, icon: I }) => (
-                <button key={label} onClick={() => setQ(iq)} className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink"><I size={15} className="text-ink-3" />{iq}</button>
+                <button key={label} onClick={() => setQ(iq)} className="lift flex items-center gap-3 rounded-[16px] border border-line bg-panel px-4 py-4 text-left hover:border-line-strong">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-accent-soft text-accent"><I size={18} /></span>
+                  <span><span className="block text-[14.5px] font-medium text-ink">{label}</span><span className="block text-[12.5px] text-ink-3">{iq}</span></span>
+                </button>
               ))}
             </div>
-          )}
-          {q && !loading && !res.length && <Empty icon={<Search size={18} />} title="Không có món nào đã cài phù hợp" body="Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác." />}
-          {q && res.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
-          {grouped.map(([k, items]) => (
-            <div key={k} className="mb-1">
-              <div className="px-2.5 pb-1 pt-2 text-[12px] font-medium text-ink-3">{KIND[k]?.label ?? k}</div>
-              {items.map((r) => {
-                idx++;
-                const i = idx;
-                return (
-                  <button key={r.id} data-i={i} onMouseMove={() => setSel(i)} onClick={() => onOpen(r.id)} className={`flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left ${i === sel ? 'bg-accent-soft' : ''}`}>
-                    <span className="mt-0.5"><KindIcon kind={r.kind} size={16} /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2"><span className="truncate font-mono text-[13px] font-medium text-ink">{r.invocation}</span>
-                        {r.status.listing === 'name-only' && <SeenPill l="name-only" />}{r.status.enabled === 'no' && <span className="rounded-full bg-[#f6e7e1] px-1.5 text-[11px] font-medium text-[#94493a]">Tắt</span>}</span>
-                      {r.description && <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{r.description}</span>}
-                      <span className="mt-0.5 block truncate text-[11.5px] text-ink-3">{where(r)} · {r.why}</span>
-                    </span>
-                    {i === sel && <CornerDownLeft size={14} className="mt-1 shrink-0 text-ink-3" />}
-                  </button>
-                );
-              })}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            <div ref={list} className="scroll w-[56%] shrink-0 overflow-y-auto border-r border-line p-3">
+              {!loading && !res.length && <Empty icon={<Search size={18} />} title="Không có món nào đã cài phù hợp" body="Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác." />}
+              {res.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
+              {grouped.map(([id, g]) => (
+                <div key={id} className="mb-3">
+                  <div className="sticky top-0 z-[1] flex items-center gap-2 bg-canvas/95 px-2.5 pb-1.5 pt-2.5 backdrop-blur">
+                    <span className="grid h-6 w-6 place-items-center rounded-[8px] bg-accent-soft text-accent">{g.icon}</span>
+                    <span className="text-[14px] font-semibold text-ink">{g.title}</span>
+                    {g.sub && <span className="text-[11.5px] text-ink-3">{g.sub}</span>}
+                    <span className="tnum ml-auto text-[12px] text-ink-3">{g.items.length}</span>
+                  </div>
+                  {g.items.map((r) => {
+                    idx++;
+                    const i = idx;
+                    return (
+                      <button key={r.id} data-i={i} onMouseMove={() => setSel(i)} onClick={() => onOpen(r.id)} className={`flex w-full items-start gap-3 rounded-[12px] px-3 py-2.5 text-left transition-colors ${i === sel ? 'bg-accent-soft' : 'hover:bg-hover'}`}>
+                        <span className="mt-0.5"><KindIcon kind={r.kind} size={16} /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-2"><span className="truncate font-mono text-[13.5px] font-medium text-ink">{r.invocation}</span>
+                            {r.status.listing === 'name-only' && <SeenPill l="name-only" />}{r.status.enabled === 'no' && <span className="rounded-full bg-[#f6e7e1] px-1.5 text-[11px] font-medium text-[#94493a]">Tắt</span>}</span>
+                          {r.description && <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-[1.45] text-ink-2">{r.description}</span>}
+                        </span>
+                        {pct(r) !== undefined && <span className="tnum mt-0.5 shrink-0 rounded-full bg-panel px-2 py-0.5 text-[11px] text-ink-3">{pct(r)}%</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <div className="flex items-center gap-4 border-t border-line bg-rail px-4 py-2 text-[11.5px] text-ink-3">
-          <span>↑↓ chọn</span><span>↵ mở</span><span>Esc đóng</span><span className="ml-auto">Tìm theo nghĩa, chạy trên máy</span>
+            <div className="scroll min-w-0 flex-1 overflow-y-auto bg-rail/60 p-7">
+              {cur ? (
+                <div key={cur.id} className="fade-in">
+                  <div className="flex items-center gap-2 text-[12.5px] text-ink-3"><KindBadge kind={cur.kind} /><span>{bundleOf(cur).label}</span></div>
+                  <h3 className="mt-3 break-all font-mono text-[22px] text-ink">{cur.invocation}</h3>
+                  {cur.description && <p className="mt-3 text-[14.5px] leading-[1.6] text-ink-2">{full[cur.id] || cur.description}{!full[cur.id] && cur.description.length >= 260 ? '…' : ''}</p>}
+                  <div className="mt-5 flex items-center gap-2 rounded-[14px] border border-line bg-canvas px-4 py-3">
+                    <code className="flex-1 truncate font-mono text-[13.5px]">{cur.invocation}</code>
+                    <button onClick={() => { copy(cur.invocation); setCopied(true); }} className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-[12.5px] hover:bg-hover">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Đã copy' : 'Copy'}</button>
+                  </div>
+                  <dl className="mt-5 space-y-2.5 text-[13px]">
+                    <div className="flex gap-3"><dt className="w-28 shrink-0 text-ink-3">Vì sao hợp</dt><dd className="text-ink-2">{cur.why}</dd></div>
+                    <div className="flex gap-3"><dt className="w-28 shrink-0 text-ink-3">Thuộc bộ</dt><dd className="text-ink-2">{bundleOf(cur).sub ?? bundleOf(cur).label}</dd></div>
+                    <div className="flex gap-3"><dt className="w-28 shrink-0 text-ink-3">Đã dùng</dt><dd className="text-ink-2">{usedCount(cur) ? `${usedCount(cur)} lần` : 'chưa lần nào'}</dd></div>
+                  </dl>
+                  <button onClick={() => onOpen(cur.id)} className="mt-6 inline-flex h-10 items-center gap-2 rounded-full bg-accent px-5 text-[13.5px] font-medium text-white hover:bg-[#2a3449]">Xem chi tiết<CornerDownLeft size={14} /></button>
+                </div>
+              ) : <div className="grid h-full place-items-center text-[13px] text-ink-3">Rê chuột hoặc dùng ↑↓ để xem trước</div>}
+            </div>
+          </div>
+        )}
+        <div className="flex items-center gap-4 border-t border-line bg-rail px-6 py-2.5 text-[12px] text-ink-3">
+          <span>↑↓ chọn</span><span>↵ mở chi tiết</span><span>Esc đóng</span><span className="ml-auto">Tìm theo nghĩa, chạy trên máy</span>
         </div>
       </div>
     </div>

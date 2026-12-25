@@ -18,10 +18,10 @@ npm install --no-audit --no-fund
 say "Build giao diện web"
 npm run build:web
 
-say "Ghi đường dẫn repo này vào skill /atlas và app launcher"
+say "Ghi đường dẫn repo này vào skill /atlas"
 OLD='/Users/TruongDinhDucTri/Personal/claude-atlas'
 if [ "$REPO" != "$OLD" ]; then
-  sed -i.bak "s#$OLD#$REPO#g" skill/atlas/SKILL.md launcher/atlas.applescript && rm -f skill/atlas/SKILL.md.bak launcher/atlas.applescript.bak
+  sed -i.bak "s#$OLD#$REPO#g" skill/atlas/SKILL.md && rm -f skill/atlas/SKILL.md.bak
 fi
 echo "✓ $REPO"
 
@@ -36,11 +36,6 @@ else
   ln -sfn "$REPO/skill/atlas" "$HOME/.claude/skills/atlas" && echo "✓ ~/.claude/skills/atlas → $REPO/skill/atlas"
 fi
 
-if [ "$(uname)" = "Darwin" ]; then
-  say "Dựng app 'Claude Atlas.app' (mở bằng một cú bấm)"
-  osacompile -o "launcher/Claude Atlas.app" launcher/atlas.applescript && echo "✓ launcher/Claude Atlas.app — kéo vào Dock hoặc /Applications"
-fi
-
 if ! command -v llama-embedding >/dev/null 2>&1 || [ ! -f "$HOME/.cache/llama-embed/gemma-embed.gguf" ]; then
   say "Tuỳ chọn: tìm theo NGHĨA"
   echo "Chưa có llama.cpp hoặc model EmbeddingGemma → Atlas vẫn chạy, nhưng chỉ tìm theo CHỮ."
@@ -48,4 +43,4 @@ if ! command -v llama-embedding >/dev/null 2>&1 || [ ! -f "$HOME/.cache/llama-em
   echo "  rồi tải EmbeddingGemma-300M (GGUF) về  ~/.cache/llama-embed/gemma-embed.gguf"
 fi
 
-say "Xong 🎉  Mở giao diện:  npm run serve   (hoặc bấm launcher/Claude Atlas.app)"
+say "Xong 🎉  Mở giao diện:  npm run serve"

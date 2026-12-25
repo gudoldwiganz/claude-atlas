@@ -9,7 +9,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export type Kind = 'skill' | 'command' | 'agent' | 'hook' | 'mcp' | 'plugin' | 'output_style' | 'lsp' | 'instruction' | 'rule';
 export interface Item {
-  id: string; kind: Kind; name: string; invocation: string; description?: string; scope: string; pluginId?: string; projectRoot?: string;
+  id: string; kind: Kind; name: string; invocation: string; description?: string; scope: string; pluginId?: string; projectRoot?: string; origin?: string;
   status: { enabled: string; effective: string; listing: string };
   usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
   tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; purpose?: string; version?: string; hasKnowledge: boolean;
@@ -35,7 +35,7 @@ export interface Detail {
 export const api = {
   catalog: () => call<CatalogRes>('/api/catalog'),
   item: (id: string) => call<Detail>(`/api/item/${id}`),
-  find: (q: string, kind?: string) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
+  find: (q: string, kind?: string, k?: number) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}${k ? `&k=${k}` : ''}`),
   enrich: (id: string) => call<Knowledge>(`/api/enrich/${id}`, { method: 'POST' }),
   scan: () => call<{ ok: boolean; n: number }>('/api/scan', { method: 'POST' }),
   plan: (ops: Op[]) => call<PlanRes>('/api/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops }) }),

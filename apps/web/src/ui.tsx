@@ -49,6 +49,23 @@ export function SeenPill({ l }: { l: string }) {
 export const where = (i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope'>) =>
   i.pluginId ? i.pluginId.replace(/@.*/, '') : i.projectRoot ? i.projectRoot.split('/').slice(-1)[0] : i.scope === 'claude_ai' ? 'claude.ai' : i.scope === 'user' ? 'Của anh' : i.scope;
 
+/** "Bộ" của một món: plugin, repo GitHub nó được clone về (skill/agent cài rời), project, hay món lẻ của anh. */
+export interface Bundle { id: string; label: string; sub?: string; type: 'plugin' | 'repo' | 'project' | 'own' | 'claude_ai'; url?: string; order: number }
+const pretty = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'origin'>): Bundle {
+  if (i.pluginId) { const n = i.pluginId.replace(/@.*/, ''); return { id: `plugin:${n}`, label: pretty(n), sub: 'Plugin', type: 'plugin', order: 2 }; }
+  if (i.projectRoot) { const n = i.projectRoot.split('/').slice(-1)[0]; return { id: `project:${i.projectRoot}`, label: n, sub: 'Project', type: 'project', order: 3 }; }
+  if (i.origin) {
+    const m = i.origin.replace(/\.git$/, '').match(/[:/]([^/:]+)\/([^/]+)$/);
+    if (m) {
+      const url = `https://github.com/${m[1]}/${m[2]}`;
+      return { id: `repo:${m[1]}/${m[2]}`, label: pretty(m[2]), sub: `Bộ cài rời · ${m[1]}/${m[2]}`, type: 'repo', url, order: 1 };
+    }
+  }
+  if (i.scope === 'claude_ai') return { id: 'claude_ai', label: 'claude.ai', sub: 'Kết nối từ claude.ai', type: 'claude_ai', order: 4 };
+  return { id: 'own', label: 'Món lẻ của anh', sub: 'Tự viết hoặc cài tay, không thuộc bộ nào', type: 'own', order: 0 };
+}
+
 export const usedCount = (i: Item) => (i.usage ? i.usage.typed + i.usage.auto + (i.usage.lifetime ?? 0) : 0);
 
 export const ago = (iso?: string) => {

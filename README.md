@@ -6,7 +6,7 @@
 > 2. git clone https://github.com/gudoldwiganz/claude-atlas.git ~/claude-atlas
 >    (if that folder already exists: cd into it and `git pull`).
 > 3. cd ~/claude-atlas && bash scripts/setup.sh   — installs deps, builds the web UI,
->    runs the first read-only scan, links the /atlas skill, builds the macOS launcher.
+>    runs the first read-only scan, links the /atlas skill.
 > 4. Verify: `npm test` passes, then start `npm run serve` in the background and confirm
 >    the URL it prints responds (curl it). Tell me that URL and any step that failed, with its output.
 > Do not edit anything in ~/.claude except the ~/.claude/skills/atlas symlink the setup script creates.
@@ -117,7 +117,6 @@ claude-atlas/
 │   └── mcp/             server MCP: atlas_find · atlas_show · atlas_stats
 ├── skill/atlas/         skill `/atlas` — Claude tự gọi để tra tủ đồ
 ├── hook/                hook gợi ý skill theo từng câu anh gõ (fail-open)
-├── launcher/            app macOS "Claude Atlas.app" — mở bằng một cú bấm
 ├── scripts/setup.sh     cài một lệnh trên máy mới
 ├── eval/gold.jsonl      bộ đề chấm chất lượng tìm kiếm
 ├── docs/                spec · kế hoạch · ghi chú nghiên cứu 34 repo · ảnh chụp
@@ -209,7 +208,7 @@ Mỗi plugin vẽ thành **cây toả tròn**: tâm là plugin, vòng trong là 
 
 | | Bắt buộc? | Ghi chú |
 |---|---|---|
-| **macOS** (hoặc Linux) | ✅ | launcher `.app` chỉ có trên macOS; mọi thứ khác chạy trên cả hai |
+| **macOS** (hoặc Linux) | ✅ | chạy trên cả hai |
 | **Node.js ≥ 24** | ✅ | Node 24 chạy thẳng TypeScript, không cần bước biên dịch. `brew install node` |
 | **Claude Code** đã cài và đã dùng | ✅ | Atlas đọc `~/.claude` và transcript |
 | `llama.cpp` + model **EmbeddingGemma-300M** | khuyên dùng | để tìm theo **nghĩa**; thiếu thì Atlas tự lùi về tìm theo chữ |
@@ -226,7 +225,7 @@ bash scripts/setup.sh
 1. kiểm Node
 2. `npm install`
 3. build giao diện
-4. ghi đường dẫn repo vào skill và launcher
+4. ghi đường dẫn repo vào skill
 5. quét lần đầu
 6. cắm skill `/atlas` vào `~/.claude/skills/`
 7. dựng `Claude Atlas.app`
@@ -259,7 +258,6 @@ Khi `npm run serve`, server tự bật một `llama-server` **ấm** ở cổng 
 
 | Cách | Lệnh | Khi nào dùng |
 |---|---|---|
-| 🍎 **Bấm app** | mở `launcher/Claude Atlas.app` (kéo vào Dock cho tiện) | hằng ngày. App tự bật server nếu chưa chạy rồi mở trình duyệt |
 | ⌨️ **Terminal** | `npm run serve` | khi đang dev; tự mở `http://127.0.0.1:4747` |
 | 🔇 **Chạy nền** | `npm run serve -- --no-open` | không tự mở trình duyệt |
 
@@ -518,7 +516,7 @@ Tài liệu sâu hơn: [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md) · [`docs/
 - [x] **Mốc 2 · Tìm theo nhu cầu**: tìm theo nghĩa tiếng Việt, bộ đề có số, skill và MCP cho Claude
 - [x] **Mốc 3 · Hiểu từng món**: giao diện web, tóm tắt AI, quét an ninh, chẩn đoán mô tả
 - [x] **Mốc 4 · Dọn tủ có nút bấm**: `skillOverrides`, plugin, agent; xem trước → băm → backup → atomic → nhật ký → hoàn tác
-- [x] **Mốc 5**: hook gợi ý, bộ đồ theo project, đồ thị quan hệ, so sánh, AI ghép quy trình, export, launcher
+- [x] **Mốc 5**: hook gợi ý, bộ đồ theo project, đồ thị quan hệ, so sánh, AI ghép quy trình, export
 - [x] **Giao diện tông ấm** đồng bộ mọi màn (Tổng quan kiểu hero, Thư viện thẻ, cây quan hệ)
 
 **Tiếp theo:**
