@@ -85,7 +85,7 @@ export default function App() {
           </nav>
           <div className="mb-2 mt-7 px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3">Loại</div>
           <nav className="space-y-0.5">
-            {['skill', 'agent', 'mcp', 'hook', 'plugin', 'command'].filter((k) => counts[k]).map((k) => (
+            {['skill', 'agent', 'mcp', 'hook', 'plugin', 'command', 'reference'].filter((k) => counts[k]).map((k) => (
               <NavItem key={k} active={view === 'library' && libKind === k} onClick={() => go('library', k)} icon={<KindIcon kind={k} size={17} />} count={counts[k]}>{KIND[k].label}</NavItem>
             ))}
           </nav>
@@ -330,7 +330,7 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
           <Search size={15} className="text-ink-3" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo việc muốn làm, vd: làm game 3D" className="h-9 w-72 bg-transparent text-[13.5px] outline-none placeholder:text-ink-3" />
           {searching ? <RefreshCw size={13} className="animate-spin text-ink-3" /> : q && <button onClick={() => setQ('')} aria-label="Xoá" className="text-ink-3 hover:text-ink"><X size={14} /></button>}
-          <Seg v={kind} set={setKind} opts={[['all', 'Tất cả'], ['skill', 'Skill'], ['agent', 'Agent'], ['mcp', 'MCP'], ['hook', 'Hook'], ['plugin', 'Plugin']]} />
+          <Seg v={kind} set={setKind} opts={[['all', 'Tất cả'], ['skill', 'Skill'], ['agent', 'Agent'], ['mcp', 'MCP'], ['hook', 'Hook'], ['plugin', 'Plugin'], ['reference', 'Tham khảo']]} />
           <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Nơi cài" className="h-9 rounded-full border border-line bg-canvas px-3 text-[12.5px] text-ink-2 outline-none hover:text-ink focus:border-accent">
             {[['all', 'Mọi nơi'], ['user', 'Của anh'], ['project', 'Project'], ['plugin', 'Plugin'], ['claude_ai', 'claude.ai']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
@@ -408,6 +408,8 @@ function ItemCard({ i, onOpen, pinned }: { i: Item; onOpen: (id: string) => void
       <p className="clamp-2 mt-3 text-[13px] leading-[1.55] text-ink-2">{i.vi || i.description || <span className="text-ink-3">Không có mô tả.</span>}</p>
       <div className="mt-auto flex items-end gap-2 pt-4">
         {i.status.listing !== 'unknown' && <SeenPill l={i.status.listing} />}
+        {i.paid && <span title={i.paid} className="inline-flex h-5 items-center rounded-full bg-[#fbf3de] px-2 text-[11.5px] font-medium text-[#6b5220]">💰 trả phí</span>}
+        {i.ref?.status && <span className="inline-flex h-5 items-center rounded-full bg-[#eeebf4] px-2 text-[11.5px] font-medium text-[#4f4470]">{i.ref.status}</span>}
         {i.status.enabled === 'no' && <span className="inline-flex h-5 items-center rounded-full bg-[#f6e7e1] px-2 text-[11.5px] font-medium text-[#94493a]">Tắt</span>}
         {i.status.effective === 'no' && i.status.enabled !== 'no' && <span className="inline-flex h-5 items-center rounded-full bg-panel px-2 text-[11.5px] font-medium text-ink-2">Bị che</span>}
         <span className="ml-auto flex items-end gap-2">
@@ -681,7 +683,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   const { strong, weak } = useMemo(() => {
     if (!q.trim()) {
       if (!topic || !cat) return { strong: [] as Item[], weak: [] as Item[] };
-      const all = cat.items.filter((i) => i.purpose === topic && ['skill', 'command', 'agent', 'mcp', 'plugin'].includes(i.kind));
+      const all = cat.items.filter((i) => i.purpose === topic && ['skill', 'command', 'agent', 'mcp', 'plugin', 'reference'].includes(i.kind));
       return { strong: [...all].sort((a, b) => usedCount(b) - usedCount(a) || a.invocation.localeCompare(b.invocation)), weak: [] as Item[] };
     }
     const r = topic ? res.filter((i) => i.purpose === topic) : res;
@@ -698,7 +700,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   const topicCounts = useMemo(() => {
     const src = q.trim() ? res : cat?.items ?? [];
     const m = new Map<string, number>();
-    for (const i of src) if (i.purpose && (q.trim() || ['skill', 'command', 'agent', 'mcp', 'plugin'].includes(i.kind))) m.set(i.purpose, (m.get(i.purpose) ?? 0) + 1);
+    for (const i of src) if (i.purpose && (q.trim() || ['skill', 'command', 'agent', 'mcp', 'plugin', 'reference'].includes(i.kind))) m.set(i.purpose, (m.get(i.purpose) ?? 0) + 1);
     return m;
   }, [q, res, cat]);
   const grouped = useMemo(() => {
@@ -828,7 +830,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
                       <button key={r.id} data-i={i} onMouseMove={() => setSel(i)} onClick={() => onOpen(r.id)} className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left transition-colors ${i === sel ? 'bg-accent-soft' : 'hover:bg-hover'}`}>
                         <KindIcon kind={r.kind} size={16} />
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline gap-2"><span className="truncate font-mono text-[13.5px] font-medium text-ink">{r.invocation}</span>
+                          <span className="flex items-baseline gap-2"><span className="truncate font-mono text-[13.5px] font-medium text-ink">{r.invocation}</span>{r.paid && <span title={r.paid} className="shrink-0 text-[12px]">💰</span>}{r.ref?.status && <span className="shrink-0 rounded-full bg-[#eeebf4] px-1.5 text-[11px] text-[#4f4470]">{r.ref.status}</span>}
                             {by !== 'bundle' && <span className="shrink-0 truncate text-[11.5px] text-ink-3">{bundleOf(r).label}</span>}</span>
                           <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{r.vi || r.description}</span>
                         </span>
@@ -852,6 +854,14 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
                     {cur.status.listing === 'name-only' && <SeenPill l="name-only" />}</div>
                   <h3 className="mt-3 break-all font-mono text-[22px] text-ink">{cur.invocation}</h3>
                   {(d?.knowledge?.summary || cur.vi) && <p className="mt-3 text-[15px] leading-[1.6] text-ink">{d?.knowledge?.summary || cur.vi}</p>}
+                  {cur.paid && <div className="mt-3 rounded-[12px] border border-[#ecd9a8] bg-[#fbf3de] px-3.5 py-2.5 text-[13px] text-[#6b5220]">💰 <b>Có phần cần trả phí:</b> {cur.paid}</div>}
+                  {cur.ref && (
+                    <div className="mt-4 space-y-2 rounded-[14px] border border-line bg-canvas p-4 text-[13px]">
+                      <div className="flex gap-3"><span className="w-24 shrink-0 text-ink-3">Trạng thái</span><span className="font-medium text-ink">{cur.ref.status}</span></div>
+                      {cur.ref.install && <div className="flex gap-3"><span className="w-24 shrink-0 text-ink-3">Cách dùng/cài</span><code className="font-mono text-[12.5px] text-ink-2">{cur.ref.install}</code></div>}
+                      <div className="flex gap-3"><span className="w-24 shrink-0 text-ink-3">Link</span><a href={cur.ref.url} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{cur.ref.url}</a></div>
+                    </div>
+                  )}
                   {d?.knowledge?.whenToUse?.length ? (
                     <div className="mt-4"><div className="text-[12.5px] font-semibold text-[#5b7a4a]">Khi nào dùng</div>
                       <ul className="mt-1.5 space-y-1 text-[13.5px] text-ink-2">{d.knowledge.whenToUse.slice(0, 4).map((x) => <li key={x} className="flex gap-2"><span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[#5b7a4a]" />{x}</li>)}</ul></div>

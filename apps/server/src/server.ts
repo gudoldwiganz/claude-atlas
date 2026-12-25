@@ -36,7 +36,7 @@ if (existsSync(MODEL) && !process.env.ATLAS_EMBED_URL) {
 }
 
 const store = new Store();
-let cat: Catalog = store.latest() ?? rescan(false);
+let cat: Catalog = (() => { const l = store.latest(); return l ? withRefs(l) : rescan(false); })();
 const PURPOSES = [
   { id: 'ui', label: 'Thiết kế giao diện', text: 'UI design, frontend, visual design, CSS, components, animation, accessibility, design systems' },
   { id: 'docs', label: 'Tài liệu & trình chiếu', text: 'documents, PDF, Word, Excel spreadsheets, PowerPoint slides, presentations, writing' },
@@ -67,7 +67,27 @@ const pins = new Set<string>(existsSync(PINS) ? JSON.parse(readFileSync(PINS, 'u
 function rescan(useCli = true): Catalog {
   const c = scan({ useCli, usage: true, cacheDir: atlasHome() });
   store.save(c);
-  return c;
+  return withRefs(c);
+}
+// KHO THAM KHẢO: ~/.claude-atlas/references.json — engine, thư viện, addon Blender, món trả phí… không phải đồ của Claude
+// nhưng anh cần biết là có. Ghép vào catalog TRONG BỘ NHỚ (không lưu vào lịch sử quét) để tìm, gom nhóm như mọi món.
+interface RefFile { categories?: Record<string, string>; items?: Array<{ name: string; url: string; category: string; status?: string; vi?: string; install?: string }>; paidParts?: Record<string, string> }
+var paidParts: Record<string, string> = {}; // var: withRefs chạy ngay lúc nạp catalog, trước dòng này
+function withRefs(c: Catalog): Catalog {
+  const f = join(atlasHome(), 'references.json');
+  let r: RefFile = {};
+  try { if (existsSync(f)) r = JSON.parse(readFileSync(f, 'utf8')); } catch (e) { c.warnings = [...(c.warnings ?? []), `references.json lỗi: ${(e as Error).message}`]; }
+  paidParts = r.paidParts ?? {};
+  const refs: Occurrence[] = (r.items ?? []).map((x) => {
+    const on = /đã cài/.test(x.status ?? '') ? 'yes' : 'no';
+    return {
+      id: 'ref' + Buffer.from(x.url + x.name).toString('base64url').slice(-13), kind: 'reference', name: x.name, key: `reference:${x.name}`, invocation: x.name,
+      description: x.vi, whenToUse: `${x.name} — ${r.categories?.[x.category] ?? x.category} — ${x.url.replace(/^https?:\/\/(www\.)?/, '')}`, scope: 'user', path: x.url, origin: x.url, contentHash: String(x.vi?.length ?? 0),
+      meta: { category: x.category, categoryLabel: r.categories?.[x.category] ?? x.category, refStatus: x.status, install: x.install, url: x.url },
+      status: { installed: on, enabled: on, listing: 'unknown', effective: on, evidence: {} }, warnings: [],
+    } as unknown as Occurrence;
+  });
+  return { ...c, occurrences: [...c.occurrences.filter((o) => o.kind !== 'reference'), ...refs] };
 }
 function buildSearcher() {
   const s = new Searcher(cat, join(atlasHome(), 'vectors.json'), aiText);
@@ -83,7 +103,8 @@ const slim = (o: Occurrence) => ({
   id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, origin: o.pluginId ? undefined : o.origin, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
   usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
-  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), stage: stageOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: viLine(knowledge.get(o)?.summary),
+  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), stage: stageOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: o.kind === 'reference' ? o.description : viLine(knowledge.get(o)?.summary), paid: paidParts[(o.invocation ?? o.name).replace(/^\//, '')],
+  ref: o.kind === 'reference' ? { category: o.meta.category, label: o.meta.categoryLabel, status: o.meta.refStatus, install: o.meta.install, url: o.meta.url } : undefined,
 });
 
 /** Đọc nội dung gốc — chỉ những file thuộc catalog (không có đường đọc file tuỳ ý). */

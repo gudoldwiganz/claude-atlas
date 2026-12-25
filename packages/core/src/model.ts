@@ -3,7 +3,7 @@
 
 export type Kind =
   | 'skill' | 'command' | 'agent' | 'hook' | 'mcp' | 'plugin' | 'marketplace'
-  | 'output_style' | 'lsp' | 'instruction' | 'rule' | 'setting' | 'other';
+  | 'output_style' | 'lsp' | 'instruction' | 'rule' | 'setting' | 'reference' | 'other';
 
 /** Nơi một bản thể nằm. `plugin` kèm pluginId; `project`/`local` kèm projectRoot. */
 export type ScopeType = 'user' | 'project' | 'local' | 'managed' | 'plugin' | 'claude_ai';

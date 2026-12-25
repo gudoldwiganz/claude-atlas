@@ -13,7 +13,7 @@ export async function queryVector(q: string): Promise<number[] | undefined> {
 }
 export type Mode = 'hybrid' | 'embed' | 'bm25';
 
-const SEARCHABLE = new Set(['skill', 'command', 'agent', 'mcp', 'plugin', 'output_style', 'hook']);
+const SEARCHABLE = new Set(['skill', 'command', 'agent', 'mcp', 'plugin', 'output_style', 'hook', 'reference']);
 
 export interface Hit {
   item: Occurrence;

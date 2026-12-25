@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Sparkles, Terminal, Bot, Webhook, Plug, Package, Palette, FileText, ScrollText, Code2, type LucideIcon } from 'lucide-react';
+import { Sparkles, Terminal, Bot, Webhook, Plug, Package, Palette, FileText, ScrollText, Code2, BookMarked, type LucideIcon } from 'lucide-react';
 import type { Item, Kind } from './api';
 
 // Mỗi loại một màu dịu (không tím) — dùng cho chấm + nhãn, không phủ nền to.
@@ -14,6 +14,7 @@ export const KIND: Record<string, { label: string; icon: LucideIcon; dot: string
   lsp:          { label: 'LSP',          icon: Code2,      dot: '#9a8f82', text: '#5c554c', bg: '#f3efe9' },
   instruction:  { label: 'CLAUDE.md',    icon: FileText,   dot: '#9a8f82', text: '#5c554c', bg: '#f3efe9' },
   rule:         { label: 'Rule',         icon: ScrollText, dot: '#9a8f82', text: '#5c554c', bg: '#f3efe9' },
+  reference:    { label: 'Tham khảo',    icon: BookMarked, dot: '#7a6a9a', text: '#4f4470', bg: '#eeebf4' },
 };
 
 export function KindBadge({ kind }: { kind: Kind | string }) {
@@ -50,9 +51,10 @@ export const where = (i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope'>) =>
   i.pluginId ? i.pluginId.replace(/@.*/, '') : i.projectRoot ? i.projectRoot.split('/').slice(-1)[0] : i.scope === 'claude_ai' ? 'claude.ai' : i.scope === 'user' ? 'Của anh' : i.scope;
 
 /** "Bộ" của một món: plugin, repo GitHub nó được clone về (skill/agent cài rời), project, hay món lẻ của anh. */
-export interface Bundle { id: string; label: string; sub?: string; type: 'plugin' | 'repo' | 'project' | 'own' | 'claude_ai'; url?: string; order: number }
+export interface Bundle { id: string; label: string; sub?: string; type: 'plugin' | 'repo' | 'project' | 'own' | 'claude_ai' | 'ref'; url?: string; order: number }
 const pretty = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'origin'>): Bundle {
+export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'origin'> & { ref?: Item['ref'] }): Bundle {
+  if (i.ref) return { id: `ref:${i.ref.category}`, label: `Kho tham khảo · ${i.ref.label}`, sub: 'Không phải đồ của Claude — để biết là có', type: 'ref', order: 5 };
   if (i.pluginId) { const n = i.pluginId.replace(/@.*/, ''); return { id: `plugin:${n}`, label: pretty(n), sub: 'Plugin', type: 'plugin', order: 2 }; }
   if (i.projectRoot) { const n = i.projectRoot.split('/').slice(-1)[0]; return { id: `project:${i.projectRoot}`, label: n, sub: 'Project', type: 'project', order: 3 }; }
   if (i.origin) {
