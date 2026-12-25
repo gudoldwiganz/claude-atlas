@@ -894,7 +894,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
 // Ô chat ⇄ phiên Claude Code "atlas" (mod long-poll). Tên món trong câu trả lời ⇒ thẻ bấm được.
 function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => void }) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
-  const [st, setSt] = useState({ connected: false, busy: false, queued: 0 });
+  const [st, setSt] = useState({ connected: false, busy: false });
   const [text, setText] = useState('');
   const [starting, setStarting] = useState<string>();
   const last = useRef(0);
@@ -903,8 +903,11 @@ function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => vo
     let live = true;
     const tick = () => api.chat(last.current).then((r) => {
       if (!live) return;
-      if (r.items.length) { last.current = r.items[r.items.length - 1].n; setMsgs((m) => [...m, ...r.items]); }
-      setSt({ connected: r.connected, busy: r.busy, queued: r.queued });
+      if (r.items.length) last.current = r.items[r.items.length - 1].n;
+      // Thêm tin mới + cập nhật trạng thái tin của anh (chờ → đang đưa → đã vào / bị giữ).
+      const byN = new Map(r.statuses.map((x) => [x.n, x]));
+      setMsgs((m) => [...(r.all ? [] : m), ...r.items].map((x) => (byN.has(x.n) ? { ...x, ...byN.get(x.n) } : x)));
+      setSt({ connected: r.connected, busy: r.busy });
     }).catch(() => {});
     tick(); const t = setInterval(tick, 1000);
     return () => { live = false; clearInterval(t); };
@@ -945,7 +948,7 @@ function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => vo
                 <div className={`max-w-[88%] rounded-[18px] px-4 py-3 text-[14px] leading-[1.6] ${m.role === 'claude' ? 'border border-line bg-canvas text-ink' : 'bg-accent text-white'}`}>
                   {m.role === 'terminal' && <div className="mb-1 text-[11px] opacity-70">gõ ở terminal</div>}
                   {m.role === 'claude' ? <Rich text={m.text} index={index} onOpen={onOpen} /> : <span className="whitespace-pre-wrap">{m.text}</span>}
-                  {m.role === 'me' && !m.delivered && <div className="mt-1 text-[11px] opacity-70">{st.connected ? 'đang gửi…' : 'chờ phiên atlas nối…'}</div>}
+                  {m.role === 'me' && <MsgStatus m={m} connected={st.connected} busy={st.busy} />}
                 </div>
               </div>
             ))}
@@ -961,6 +964,19 @@ function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => vo
       </div>
     </div>
   );
+}
+
+/** Trạng thái một tin anh gửi — đúng như server biết (khuôn plannotator: chỉ 'đã vào' khi mod báo delivered). */
+function MsgStatus({ m, connected, busy }: { m: ChatMsg; connected: boolean; busy: boolean }) {
+  if (m.status === 'delivered') return <div className="mt-1 text-[11px] opacity-70">✓ đã vào phiên atlas</div>;
+  if (m.status === 'held') return (
+    <div className="mt-1.5 rounded-[10px] bg-white/15 px-2.5 py-1.5 text-[11.5px] leading-[1.45]">
+      Claude chưa nhận tin này{m.heldReason ? ` (${m.heldReason})` : ''}. Anh gõ gì đó ở terminal phiên atlas, hoặc{' '}
+      <button onClick={() => m.id && api.chatRetry(m.id)} className="font-semibold underline">Gửi lại</button>
+    </div>
+  );
+  const t = !connected ? 'chờ phiên atlas nối…' : m.status === 'lent' ? 'đang đưa vào phiên…' : busy ? 'chờ phiên xong lượt đang chạy…' : 'đang gửi…';
+  return <div className="mt-1 text-[11px] opacity-70">{t}</div>;
 }
 
 /** Markdown tối giản an toàn (không chèn HTML): tiêu đề, gạch đầu dòng, **đậm**, `code`, và tên món ⇒ thẻ bấm được. */

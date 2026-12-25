@@ -3,8 +3,8 @@
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { randomBytes } from 'node:crypto';
-import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
@@ -245,53 +245,114 @@ app.post('/api/scan', (c) => {
   return c.json({ ok: true, n: cat.occurrences.length, diff: store.lastDiff() });
 });
 
-// ─────────────── CHAT: ô chat web ⇄ phiên Claude Code "atlas" (khuôn Mochi HQ) ───────────────
-// Server KHÔNG gọi vào CLI: mod trong phiên tự long-poll /bridge/poll lấy tin, báo ngược qua /bridge/event.
-// Cầu nối có mã khoá RIÊNG, bền qua các lần khởi động (mod đọc file một lần): ~/.claude-atlas/bridge-token.
+// ─────────────── CHAT: ô chat web ⇄ phiên Claude Code "atlas" (khuôn plannotator Inbox 0.29.36, đọc 25/12) ───────────────
+// Server KHÔNG gọi vào CLI. Mod trong phiên tự long-poll /bridge/poll (gửi id phiên của nó), nhận tin CHỈ của phiên đó;
+// tin nằm chờ tới khi mod báo `delivered` (trao rồi 60 s chưa báo ⇒ trao lại); Claude từ chối (`dropped`) ⇒ giữ, chờ anh.
+// Route của mod: Host loopback đúng cổng + KHÔNG Origin + Bearer so an toàn thời gian (như /api/inbox/bridge/*).
+// Lịch sử ghi xuống ~/.claude-atlas/chat.json ⇒ khởi động lại không mất.
 const BRIDGE_FILE = join(atlasHome(), 'bridge-token');
 const BRIDGE = existsSync(BRIDGE_FILE) ? readFileSync(BRIDGE_FILE, 'utf8').trim() : (() => { const t = randomBytes(16).toString('hex'); writeFileSync(BRIDGE_FILE, t, { mode: 0o600 }); return t; })();
-type ChatMsg = { n: number; role: 'me' | 'terminal' | 'claude' | 'sys'; text: string; at: string; id?: string; delivered?: boolean };
-const chat = { log: [] as ChatMsg[], queue: [] as Array<{ type: 'ask' | 'interrupt'; id?: string; text?: string }>, waiter: undefined as undefined | (() => void), lastPoll: 0, busy: false, n: 0 };
-const pushLog = (m: Omit<ChatMsg, 'n' | 'at'>) => { const x = { ...m, n: ++chat.n, at: new Date().toISOString() }; chat.log.push(x); if (chat.log.length > 400) chat.log.shift(); return x; };
-const wake = () => { const w = chat.waiter; chat.waiter = undefined; w?.(); };
-const bridgeOk = (c: { req: { header: (k: string) => string | undefined } }) => c.req.header('authorization') === `Bearer ${BRIDGE}`;
+const SERVER_SESSION = randomBytes(8).toString('hex');
+writeFileSync(join(atlasHome(), 'server.json'), JSON.stringify({ port: PORT, serverSession: SERVER_SESSION, pid: process.pid }), { mode: 0o600 });
+type ChatStatus = 'waiting' | 'lent' | 'delivered' | 'held';
+type ChatMsg = { n: number; role: 'me' | 'terminal' | 'claude' | 'sys'; text: string; at: string; id?: string; to?: string; status?: ChatStatus; lentAt?: number; heldReason?: string };
+const CHAT_FILE = join(atlasHome(), 'chat.json');
+const chat = (() => {
+  let log: ChatMsg[] = [];
+  try { if (existsSync(CHAT_FILE)) log = JSON.parse(readFileSync(CHAT_FILE, 'utf8')).log ?? []; } catch { /* hỏng thì bắt đầu lại */ }
+  return { log, n: log.reduce((m, x) => Math.max(m, x.n), 0), rev: 0, sessions: new Map<string, { lastPoll: number; polling: number; busy: boolean }>(), waiters: new Set<() => void>(), commands: new Map<string, Array<{ type: 'interrupt' | 'unhold' }>>() };
+})();
+const saveChat = () => { chat.rev++; try { writeFileSync(CHAT_FILE + '.tmp', JSON.stringify({ log: chat.log.slice(-400) }), { mode: 0o600 }); renameSync(CHAT_FILE + '.tmp', CHAT_FILE); } catch { /* đĩa lỗi: vẫn chạy trong bộ nhớ */ } };
+const pushLog = (m: Omit<ChatMsg, 'n' | 'at'>) => { const x = { ...m, n: ++chat.n, at: new Date().toISOString() }; chat.log.push(x); if (chat.log.length > 400) chat.log.shift(); saveChat(); return x; };
+const wakeAll = () => { const w = [...chat.waiters]; chat.waiters.clear(); w.forEach((f) => f()); };
+const isLive = (sid: string) => { const x = chat.sessions.get(sid); return !!x && (x.polling > 0 || Date.now() - x.lastPoll < 30_000); };
+const launchedSession = () => { try { return JSON.parse(readFileSync(join(atlasHome(), 'chat-session.json'), 'utf8')).session as string; } catch { return undefined; } };
+/** Phiên nhận tin mới: phiên đang sống hỏi gần nhất; không có thì phiên Atlas đã mở; không nữa thì để trống (phiên đầu tiên hỏi sẽ nhận). */
+const targetSession = () => [...chat.sessions.entries()].filter(([sid]) => isLive(sid)).sort((a, b) => b[1].lastPoll - a[1].lastPoll)[0]?.[0] ?? launchedSession();
+/** Tin chờ của phiên `sid`: đang chờ · đang giữ (mod tự quyết khi nào đưa) · trao rồi mà 60 s chưa báo. */
+const pendingFor = (sid: string) => chat.log.filter((m) => m.role === 'me' && (m.to === sid || !m.to) && (m.status === 'waiting' || m.status === 'held' || (m.status === 'lent' && Date.now() - (m.lentAt ?? 0) > 60_000)));
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const bridgeGuard = (c: { req: { header: (k: string) => string | undefined } }): { code: number; error: string } | null => {
+  const host = c.req.header('host') ?? '';
+  const [h, p] = host.startsWith('[') ? [host.slice(0, host.indexOf(']') + 1), host.split(']:')[1]] : host.split(':');
+  if (!LOOPBACK.has(h) || Number(p) !== PORT) return { code: 403, error: 'forbidden_host' };
+  if (c.req.header('origin') !== undefined) return { code: 403, error: 'origin_not_allowed' };
+  const m = /^Bearer\s+(\S+)$/i.exec((c.req.header('authorization') ?? '').trim());
+  const a = Buffer.from(m?.[1] ?? ''), b = Buffer.from(BRIDGE);
+  if (!m || a.length !== b.length || !timingSafeEqual(a, b)) return { code: 401, error: 'unauthorized' };
+  return null;
+};
 
+app.get('/bridge/health', (c) => { const g = bridgeGuard(c); return g ? c.json({ error: g.error }, g.code as 401) : c.json({ serverSession: SERVER_SESSION, app: 'claude-atlas' }); });
 app.post('/bridge/poll', async (c) => {
-  if (!bridgeOk(c)) return c.json({ error: 'bridge token sai' }, 401);
-  chat.lastPoll = Date.now();
-  if (!chat.queue.length) await new Promise<void>((res) => { chat.waiter = res; setTimeout(res, 25_000); });
-  chat.lastPoll = Date.now();
-  return c.json(chat.queue.shift() ?? { type: 'none' });
+  const g = bridgeGuard(c); if (g) return c.json({ error: g.error }, g.code as 401);
+  const body = await c.req.json<{ session?: string; busy?: boolean; waitMs?: number }>().catch(() => ({} as { session?: string; busy?: boolean; waitMs?: number }));
+  const sid = String(body.session ?? '');
+  if (!/^[A-Za-z0-9-]{8,80}$/.test(sid)) return c.json({ error: 'session_invalid' }, 422);
+  const st = chat.sessions.get(sid) ?? { lastPoll: 0, polling: 0, busy: false };
+  st.lastPoll = Date.now(); st.polling++; if (typeof body.busy === 'boolean') st.busy = body.busy; chat.sessions.set(sid, st);
+  try {
+    const take = () => pendingFor(sid);
+    if (!take().length && !(chat.commands.get(sid)?.length)) {
+      await new Promise<void>((res) => { const done = () => { chat.waiters.delete(done); res(); }; chat.waiters.add(done); setTimeout(done, Math.min(Math.max(Number(body.waitMs) || 20_000, 1_000), 25_000)); });
+    }
+    const items = take();
+    for (const m of items) { if (m.status !== 'held') { m.status = 'lent'; m.lentAt = Date.now(); } m.to = sid; }
+    if (items.length) saveChat();
+    const cmds = chat.commands.get(sid) ?? []; chat.commands.delete(sid);
+    return c.json({ commands: [...cmds, ...items.map((m) => ({ type: 'ask', id: m.id, text: m.text, held: m.status === 'held' }))] });
+  } finally { st.polling--; st.lastPoll = Date.now(); }
 });
 app.post('/bridge/event', async (c) => {
-  if (!bridgeOk(c)) return c.json({ error: 'bridge token sai' }, 401);
-  const e = await c.req.json<{ type: string; id?: string; text?: string }>();
-  if (e.type === 'busy') chat.busy = true;
-  else if (e.type === 'idle') chat.busy = false;
-  else if (e.type === 'reply') { chat.busy = false; pushLog({ role: 'claude', text: e.text ?? '' }); }
+  const g = bridgeGuard(c); if (g) return c.json({ error: g.error }, g.code as 401);
+  const e = await c.req.json<{ session?: string; type: string; id?: string; text?: string; reason?: string; busy?: boolean }>();
+  const sid = String(e.session ?? '');
+  const st = chat.sessions.get(sid);
+  if (e.type === 'state' && st) { st.busy = !!e.busy; chat.rev++; }
+  else if (e.type === 'reply') { if (st) st.busy = false; pushLog({ role: 'claude', text: e.text ?? '' }); }
   else if (e.type === 'user' && e.text) pushLog({ role: 'terminal', text: e.text });
-  else if (e.type === 'delivered') { const m = chat.log.find((x) => x.id === e.id); if (m) m.delivered = true; }
+  else if (e.type === 'delivered' || e.type === 'dropped') {
+    const m = chat.log.find((x) => x.id === e.id && x.role === 'me');
+    if (!m) return c.json({ error: 'unknown_id' }, 404);
+    if (m.to && m.to !== sid) return c.json({ error: 'not_yours' }, 422);
+    if (e.type === 'delivered') { m.status = 'delivered'; m.heldReason = undefined; } else if (m.status !== 'delivered') { m.status = 'held'; m.heldReason = e.reason; }
+    saveChat();
+  }
   return c.json({ ok: true });
 });
-const connected = () => Date.now() - chat.lastPoll < 32_000;
+const anyLive = () => [...chat.sessions.keys()].some(isLive);
+const anyBusy = () => [...chat.sessions.entries()].some(([sid, x]) => isLive(sid) && x.busy);
 app.get('/api/chat', (c) => {
   const since = Number(c.req.query('since') ?? 0);
-  return c.json({ items: chat.log.filter((m) => m.n > since), connected: connected(), busy: chat.busy, queued: chat.queue.filter((q) => q.type === 'ask').length });
+  const t = targetSession();
+  return c.json({ items: chat.log.filter((m) => m.n > since), all: since === 0, statuses: chat.log.filter((m) => m.role === 'me').slice(-60).map((m) => ({ n: m.n, status: m.status, heldReason: m.heldReason })), connected: anyLive(), busy: anyBusy(), session: t && isLive(t) ? t : null });
 });
 app.post('/api/chat/send', async (c) => {
   const { text } = await c.req.json<{ text: string }>();
   if (!text?.trim()) return c.json({ error: 'trống' }, 400);
   const id = randomBytes(6).toString('hex');
-  pushLog({ role: 'me', text: text.trim(), id });
-  chat.queue.push({ type: 'ask', id, text: text.trim() });
-  wake();
-  return c.json({ ok: true, id, connected: connected() });
+  pushLog({ role: 'me', text: text.trim(), id, to: targetSession(), status: 'waiting' });
+  wakeAll();
+  return c.json({ ok: true, id, connected: anyLive() });
 });
-app.post('/api/chat/stop', (c) => { chat.queue = chat.queue.filter((q) => q.type !== 'ask'); chat.queue.push({ type: 'interrupt' }); wake(); return c.json({ ok: true }); });
+app.post('/api/chat/retry', async (c) => {
+  const { id } = await c.req.json<{ id: string }>();
+  const m = chat.log.find((x) => x.id === id && x.role === 'me');
+  if (!m || m.status === 'delivered') return c.json({ ok: false });
+  m.status = 'waiting'; m.heldReason = undefined; m.to = targetSession(); saveChat();
+  if (m.to) chat.commands.set(m.to, [...(chat.commands.get(m.to) ?? []), { type: 'unhold' }]);
+  wakeAll();
+  return c.json({ ok: true });
+});
+app.post('/api/chat/stop', (c) => {
+  for (const sid of chat.sessions.keys()) if (isLive(sid)) chat.commands.set(sid, [...(chat.commands.get(sid) ?? []), { type: 'interrupt' }]);
+  wakeAll();
+  return c.json({ ok: true });
+});
 app.post('/api/chat/start', async (c) => {
   const script = join(dirname(fileURLToPath(import.meta.url)), '../../../bin/atlas-chat-session.sh');
   const out = await new Promise<string>((res) => exec(`bash ${JSON.stringify(script)}`, { timeout: 180_000, env: { ...process.env, ATLAS_PORT: String(PORT) } }, (_e, so, se) => res((so || se || '').trim().split('\n').pop() ?? '')));
-  try { const j = JSON.parse(out); if (j.ok) pushLog({ role: 'sys', text: j.step === 'exists' ? 'Phiên Atlas đã mở sẵn.' : 'Đã mở phiên Atlas trong herdr — chờ vài giây cho nó nối.' }); return c.json(j); }
+  try { const j = JSON.parse(out); if (j.ok) pushLog({ role: 'sys', text: j.step === 'exists' ? 'Phiên Atlas đã mở sẵn.' : 'Đã mở phiên Atlas trong herdr. Chờ vài giây để nó nối.' }); return c.json(j); }
   catch { return c.json({ ok: false, error: out || 'script không trả gì' }); }
 });
 

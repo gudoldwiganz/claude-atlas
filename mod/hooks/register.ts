@@ -1,81 +1,151 @@
 import type { Engine, Register } from 'claude-code'
 
-// Cầu nối Claude Atlas (chép khuôn Mochi HQ): long-poll server Atlas lấy tin anh gõ ở ô chat web → $.prompt.submit
-// vào phiên này; báo ngược lúc bắt đầu lượt và câu trả lời cuối lượt lên web. Server KHÔNG BAO GIỜ gọi vào CLI.
-// Cổng 4747 = Atlas (đổi bằng ATLAS_PORT). Mã khoá riêng của cầu nối: ~/.claude-atlas/bridge-token.
-let base: string | undefined
-let token: string | undefined
-let polling = false
-let backoffUntil = 0
-let runningTurn: string | undefined
-let silenceUntil = 0
+// Cầu nối chat Claude Atlas — chép CƠ CHẾ của plannotator Inbox 0.29.36 (apps/hook/hooks/mod/inbox.ts, đọc 25/12/2026):
+//  • long-poll POST /bridge/poll mang id phiên ($.session.id()); chỉ nhận tin của CHÍNH phiên này
+//  • không chồng poll (`!polling && now >= retryAt`); xin giữ 20 s (< 25 s server < 30 s của $.http.fetch);
+//    hỏng thì lùi 5 s → nhân đôi → tối đa 60 s, không bao giờ bỏ
+//  • đọc lại ~/.claude-atlas/server.json + bridge-token MỖI lần; kiểm /bridge/health đúng serverSession
+//    (cổng 4747 có thể là Mochi HQ: không đúng thì không gửi gì)
+//  • chỉ đưa tin khi phiên RẢNH ≥ 2 nhịp (lời anh gõ ở terminal, /clear đi trước); prompt.submit không rút lại được
+//  • {drop} (anh bấm Esc, giới hạn lượt…) ⇒ KHÔNG báo đã giao, báo `dropped`, giữ tin tới khi anh gõ ở phiên này
+//    (hoặc bấm "Gửi lại" trên web ⇒ lệnh `unhold`)
+//  • `delivered` báo lặp mỗi nhịp tới khi server nhận
+const TICK_MS = 1_000
+const POLL_WAIT_MS = 20_000
+const RETRY = { first: 5_000, max: 60_000 }
 
-async function setup($: Engine) {
-  if (!base) base = `http://127.0.0.1:${(await $.env.get('ATLAS_PORT')) || '4747'}`
-  if (!token) token = (await $.fs.read(`${await $.env.get('HOME')}/.claude-atlas/bridge-token`)).trim()
-  return { base, token }
+type Ask = { id: string; text: string }
+const st = {
+  session: '' as string,
+  polling: false,
+  retryAt: 0,
+  retryMs: RETRY.first,
+  verified: '' as string, // serverSession đã kiểm qua /bridge/health
+  pending: new Map<string, Ask>(),
+  delivered: new Set<string>(),
+  unacked: new Set<string>(),
+  dropped: new Map<string, string>(), // id → lý do, chờ báo
+  held: false,
+  delivering: false,
+  idleTicks: 0,
+  runningTurn: undefined as string | undefined,
+  silenceUntil: 0,
 }
 
-async function report($: Engine, body: Record<string, string>) {
-  try {
-    const s = await setup($)
-    await $.http.fetch(`${s.base}/bridge/event`, {
-      method: 'POST', headers: { authorization: `Bearer ${s.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body), timeoutMs: 5000,
-    })
-  } catch { /* server tắt: web tự hiện "chưa nối" */ }
+async function conn($: Engine) {
+  const home = await $.env.get('HOME')
+  const server = JSON.parse(await $.fs.read(`${home}/.claude-atlas/server.json`)) as { port: number; serverSession: string }
+  const token = (await $.fs.read(`${home}/.claude-atlas/bridge-token`)).trim()
+  return { base: `http://127.0.0.1:${server.port}`, serverSession: server.serverSession, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }
 }
+
+async function call($: Engine, path: string, body: Record<string, unknown>, timeoutMs = 5_000) {
+  const c = await conn($)
+  if (st.verified !== c.serverSession) {
+    const h = await $.http.fetch(`${c.base}/bridge/health`, { method: 'GET', headers: c.headers, timeoutMs: 3_000 })
+    if (!h.ok || (JSON.parse(h.text) as { serverSession?: string }).serverSession !== c.serverSession) throw new Error('not atlas')
+    st.verified = c.serverSession
+  }
+  const r = await $.http.fetch(`${c.base}${path}`, { method: 'POST', headers: c.headers, body: JSON.stringify({ session: st.session, ...body }), timeoutMs })
+  if (r.status === 401 || r.status === 403) st.verified = ''
+  return r
+}
+
+async function report($: Engine, body: Record<string, unknown>) {
+  try { return (await call($, '/bridge/event', body)).ok } catch { return false }
+}
+
+const busy = () => st.runningTurn !== undefined
 
 async function poll($: Engine) {
-  if (polling || Date.now() < backoffUntil) return
-  polling = true
+  st.polling = true
   try {
-    const s = await setup($)
-    const res = await $.http.fetch(`${s.base}/bridge/poll`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` }, timeoutMs: 30_000 })
-    if (!res.ok) { token = undefined; backoffUntil = Date.now() + 10_000; return }
-    const msg = JSON.parse(res.text) as { type: string; id?: string; text?: string }
-    if (msg.type === 'interrupt') await interrupt($)
-    else if (msg.type === 'ask' && msg.id && msg.text) void deliver($, msg.id, msg.text)
+    const r = await call($, '/bridge/poll', { busy: busy(), waitMs: POLL_WAIT_MS }, 30_000)
+    if (!r.ok) throw new Error(`poll ${r.status}`)
+    st.retryMs = RETRY.first
+    const { commands } = JSON.parse(r.text) as { commands: Array<{ type: string; id?: string; text?: string; held?: boolean }> }
+    for (const c of commands ?? []) {
+      if (c.type === 'interrupt') await interrupt($)
+      else if (c.type === 'unhold') st.held = false
+      else if (c.type === 'ask' && c.id && c.text && !st.delivered.has(c.id)) st.pending.set(c.id, { id: c.id, text: c.text })
+    }
+    startDelivery($)
   } catch {
-    backoffUntil = Date.now() + 5_000
+    st.retryAt = Date.now() + st.retryMs
+    st.retryMs = Math.min(st.retryMs * 2, RETRY.max)
   } finally {
-    polling = false
+    st.polling = false
   }
 }
 
-async function deliver($: Engine, id: string, text: string) {
-  await $.prompt.submit({ text: `[Atlas] Anh nhắn từ ô chat web:\n\n${text}` })
-  await report($, { type: 'delivered', id })
+function startDelivery($: Engine) {
+  if (st.delivering || st.held || st.pending.size === 0 || busy() || st.idleTicks < 2) return
+  st.delivering = true
+  void deliver($).finally(() => { st.delivering = false })
+}
+
+async function deliver($: Engine) {
+  const group = [...st.pending.values()] // cũ trước; nhiều tin chờ thì vào chung một lượt
+  const text = group.length === 1
+    ? `[Atlas] Anh nhắn từ ô chat web:\n\n${group[0].text}`
+    : `[Atlas] Anh nhắn ${group.length} tin từ ô chat web:\n\n${group.map((g, i) => `${i + 1}. ${g.text}`).join('\n\n')}`
+  let res: { drop?: string } | undefined
+  try {
+    res = (await $.prompt.submit({ text })) as { drop?: string }
+  } catch (e) {
+    res = { drop: e instanceof Error ? e.message : String(e) }
+  }
+  if (res?.drop) {
+    // Claude Code không nhận: không gì đi vào. Giữ tin, chờ anh gõ ở phiên này (0.29.36: heldForInput).
+    st.held = true
+    for (const g of group) st.dropped.set(g.id, res.drop)
+    return
+  }
+  for (const g of group) { st.pending.delete(g.id); st.delivered.add(g.id); st.unacked.add(g.id) }
+}
+
+async function flushAcks($: Engine) {
+  for (const id of [...st.unacked]) if (await report($, { type: 'delivered', id })) st.unacked.delete(id)
+  for (const [id, reason] of [...st.dropped]) if (await report($, { type: 'dropped', id, reason })) st.dropped.delete(id)
 }
 
 async function interrupt($: Engine) {
-  silenceUntil = Date.now() + 10_000
-  const turnId = runningTurn
+  st.silenceUntil = Date.now() + 10_000
+  const turnId = st.runningTurn
   if (turnId) { try { await $.turn.abort({ turnId }) } catch { /* lượt đã xong */ } }
-  runningTurn = undefined
-  await report($, { type: 'idle' })
+}
+
+async function tick($: Engine) {
+  if (!st.session) st.session = String(await $.session.id())
+  st.idleTicks = busy() ? 0 : st.idleTicks + 1
+  await flushAcks($)
+  if (!st.polling && Date.now() >= st.retryAt) void poll($)
+  startDelivery($)
 }
 
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    $.clock.every(1000, () => { void poll($) })
+    $.clock.every(TICK_MS, () => { void tick($) })
     $.ui.status('🧭 Atlas chat')
     return r
   })
   on('prompt.submit', ($, e, next) => {
-    if (e.origin.kind === 'task-notification' && Date.now() < silenceUntil) return { drop: 'Atlas: anh đã bấm Dừng.' }
-    if (e.origin.kind === 'composer' && !e.isMeta && !e.command) void report($, { type: 'user', text: e.text })
+    if (e.origin.kind === 'task-notification' && Date.now() < st.silenceUntil) return { drop: 'Atlas: anh đã bấm Dừng.' }
+    if (e.origin.kind === 'composer' && !e.isMeta) {
+      st.held = false // anh đã gõ ở phiên: tin bị giữ được đi ở lúc rảnh kế tiếp
+      if (!e.command) void report($, { type: 'user', text: e.text })
+    }
     return next(e)
   })
   on('turn.start', ($, e, next) => {
-    if (!e.agentId) { runningTurn = e.turnId; void report($, { type: 'busy' }) }
+    if (!e.agentId) { st.runningTurn = e.turnId; st.idleTicks = 0; void report($, { type: 'state', busy: true }) }
     return next(e)
   })
   on('turn.complete', ($, e, next) => {
     if (!e.agentId) {
-      if (runningTurn === e.turnId) runningTurn = undefined
-      void report($, e.isAborted || !e.answer ? { type: 'idle' } : { type: 'reply', text: e.answer })
+      if (st.runningTurn === e.turnId) st.runningTurn = undefined
+      void report($, e.isAborted || !e.answer ? { type: 'state', busy: false } : { type: 'reply', text: e.answer })
     }
     return next(e)
   })
