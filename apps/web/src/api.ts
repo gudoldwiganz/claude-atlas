@@ -2,6 +2,12 @@ const token = () => document.querySelector<HTMLMetaElement>('meta[name="atlas-to
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { ...init, headers: { 'x-atlas-token': token(), ...(init?.headers ?? {}) } });
+  // Server khởi động lại ⇒ mã khoá đổi ⇒ tab cũ bị từ chối. Tự tải lại trang MỘT lần để lấy mã mới, đừng im lặng như "không có kết quả".
+  if (r.status === 401) {
+    if (!sessionStorage.getItem('atlas-reloaded')) { sessionStorage.setItem('atlas-reloaded', '1'); location.reload(); }
+    throw new Error('Server Atlas vừa khởi động lại. Bấm F5 để tải lại trang.');
+  }
+  sessionStorage.removeItem('atlas-reloaded');
   const j = await r.json();
   if (!r.ok) throw new Error(j?.error ?? r.statusText);
   return j as T;

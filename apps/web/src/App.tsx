@@ -663,13 +663,14 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   const [topic, setTopic] = useState<string>();       // lọc nhanh theo chủ đề (mục đích)
   const [more, setMore] = useState(false);            // hiện cả món ít liên quan
   const [copied, setCopied] = useState(false);
+  const [err, setErr] = useState<string>();
   const inp = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { const el = inp.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   useEffect(() => {
     if (!q.trim()) { setRes([]); setLoading(false); return; }
     setLoading(true);
-    const t = setTimeout(() => api.find(q, undefined, 40).then((r) => { setRes(r); setSel(0); setMore(false); }).finally(() => setLoading(false)), 140);
+    const t = setTimeout(() => api.find(q, undefined, 40).then((r) => { setRes(r); setSel(0); setMore(false); setErr(undefined); }).catch((e) => { setRes([]); setErr(String(e?.message ?? e)); }).finally(() => setLoading(false)), 140);
     return () => clearTimeout(t);
   }, [q]);
   const label = useMemo(() => new Map((cat?.purposes ?? []).map((p) => [p.id, p.label])), [cat]);
@@ -759,7 +760,8 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
         ) : (
           <div className="flex min-h-0 flex-1">
             <div ref={list} className="scroll w-[54%] shrink-0 overflow-y-auto border-r border-line p-3">
-              {!loading && !flat.length && <Empty icon={<Search size={18} />} title={topic ? 'Chủ đề này không có món nào khớp' : 'Không có món nào đã cài phù hợp'} body={topic ? 'Bấm "Tất cả" để bỏ lọc chủ đề.' : 'Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác.'} />}
+              {!loading && err && <Empty icon={<AlertTriangle size={18} />} title="Không tìm được, lỗi kết nối server" body={err} />}
+              {!loading && !err && !flat.length && <Empty icon={<Search size={18} />} title={topic ? 'Chủ đề này không có món nào khớp' : 'Không có món nào đã cài phù hợp'} body={topic ? 'Bấm "Tất cả" để bỏ lọc chủ đề.' : 'Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác.'} />}
               {!browsing && flat.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
               {flat.length > 0 && <div className="px-2.5 pb-1 pt-2 text-[12.5px] text-ink-3">{browsing ? <>Chủ đề <b className="text-ink">{label.get(topic!)}</b> · {flat.length} món, dùng nhiều lên đầu</> : <><b className="text-ink">{strong.length} món hợp</b>{topic && <> trong chủ đề {label.get(topic)}</>}, xếp từ hợp nhất</>}</div>}
               {grouped.map(([id, g]) => (
