@@ -1,0 +1,31 @@
+// Bộ đề 25/12 cho các món mới cài (Blender · three.js · Unreal · kho tham khảo · trả phí). src: em. Nhiều đáp án = món nào trong đó cũng đúng.
+{"q":"xuất model blender sang unreal","expect":["/bl-unreal-export","Send2UE (Epic Games)","Unreal Engine Assets Exporter (BFU)","/blender-export-pipelines"]}
+{"q":"export blender to unreal engine","expect":["/bl-unreal-export","Send2UE (Epic Games)","Unreal Engine Assets Exporter (BFU)","/blender-export-pipelines"]}
+{"q":"giảm số polygon model để chạy game trên điện thoại","expect":["/blender-game-optimization","/bl-asset-optimization","/bl-lod-pipeline"]}
+{"q":"tạo LOD cho model","expect":["/bl-lod-pipeline","/blender-game-optimization"]}
+{"q":"retopology","expect":["/bl-retopology","/blender-retopology-uv","RetopoFlow"]}
+{"q":"vẽ lại lưới gọn cho model sculpt","expect":["/bl-retopology","/blender-retopology-uv","RetopoFlow"]}
+{"q":"rig nhân vật để animate","expect":["/bl-rigging","/blender-character-rigging"]}
+{"q":"tạo model 3D từ ảnh concept","expect":["/blender-image-to-3d","/blk-image-to-3d","/blk-multi-image-to-3d","/bl-meshy-3d"]}
+{"q":"làm cảnh 3D trên web bằng three.js","expect":["/threejs-fundamentals","/gd-threejs-scene-setup"]}
+{"q":"nén file glb cho web tải nhanh","expect":["/threejs-asset-pipeline","/blender-game-optimization"]}
+{"q":"vật lý va chạm trong three.js","expect":["/threejs-physics"]}
+{"q":"shader tùy chỉnh three.js","expect":["/threejs-shaders"]}
+{"q":"dùng react three fiber","expect":["/threejs-react-three-fiber"]}
+{"q":"điều khiển blender bằng claude","expect":["mcp__blender__*","/blender-core","/blender-web-3d"]}
+{"q":"engine game 2D cho web","expect":["Phaser","PixiJS","GDevelop","/gd-phaser-core","/gd-pixijs-rendering"]}
+{"q":"engine godot","expect":["Godot","/godogen-engine-guide","/gd-godot-nodes-scenes","/gd-router"]}
+{"q":"game engine viết bằng rust","expect":["Bevy","/gd-bevy-ecs"]}
+{"q":"stream game từ máy này sang máy khác","expect":["Sunshine"]}
+{"q":"học viết shader cho game 3D","expect":["3D Game Shaders for Beginners","/gd-shader-programming","/threejs-shaders"]}
+{"q":"render turntable xoay 360 sản phẩm","expect":["/blk-turntable","/blk-perfect-loop","/blender-lighting-lookdev"]}
+{"q":"làm phim ngắn cinematic trong blender","expect":["/blender-film","/blender-car-film","/bl-camera-cinematography"]}
+{"q":"texture PBR cho model","expect":["/blender-pbr-materials","/bl-materials","/bl-texture-workflow"]}
+{"q":"bake normal map","expect":["/blender-texture-baking","/bl-texture-workflow"]}
+{"q":"phong cách low poly PS1","expect":["/bl-lowpoly-style","/bl-psx-horror-style"]}
+{"q":"đăng game lên itch.io","expect":["/gd-itch-publish"]}
+{"q":"chơi thử game web tự động bắt lỗi","expect":["/gd-web-game-playtest"]}
+{"q":"làm cả một game hoàn chỉnh từ ý tưởng","expect":["/gd-game-loop","/studio-prototype","/gd-router"]}
+{"q":"sinh ảnh sprite cho game","expect":["/godogen-asset-gen","/gd-create-game-assets"]}
+{"q":"addon blender xuất sang unity","expect":["/bl-unity-export","/blender-export-pipelines"]}
+{"q":"tạo cây cỏ thực vật trong blender","expect":["/bl-vegetation-artist","/blender-environment-kits"]}

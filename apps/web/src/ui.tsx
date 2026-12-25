@@ -69,11 +69,12 @@ export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'o
 }
 
 /** Tách kết quả tìm: "hợp" = gần nghĩa ≥ max(0.36, điểm đầu − 0.1), luôn giữ ít nhất 3 món; phần còn lại là "ít liên quan". */
-export function splitRelevant<T extends { sim?: number }>(hits: T[]): { strong: T[]; weak: T[] } {
-  const top = hits.find((h) => h.sim !== undefined)?.sim;
+export function splitRelevant<T extends { sim?: number; rel?: number }>(hits: T[]): { strong: T[]; weak: T[] } {
+  const v = (h: T) => h.rel ?? h.sim;
+  const top = hits.map(v).find((x) => x !== undefined);
   if (top === undefined) return { strong: hits, weak: [] };
   const cut = Math.max(0.36, top - 0.1);
-  const strong = hits.filter((h, n) => n < 3 || (h.sim ?? 0) >= cut);
+  const strong = hits.filter((h, n) => n < 3 || (v(h) ?? 0) >= cut);
   return { strong, weak: hits.filter((h) => !strong.includes(h)) };
 }
 

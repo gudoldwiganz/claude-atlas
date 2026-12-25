@@ -22,6 +22,27 @@ const GLOSS: Array<[RegExp, string]> = [
   [/\b(nho|tri nho|phien truoc|lich su)\b/, 'memory past sessions history recall'],
   [/\b(skill)\b/, 'agent skill SKILL.md'],
   [/\b(xau|slop|nham chan|generic)\b/, 'anti-slop generic AI look avoid'],
+  // 25/12 — thuật ngữ game/3D CHUNG (không viết theo từng câu đề): mô tả skill Blender/three.js toàn tiếng Anh.
+  [/\b(nen|giam dung luong|tai nhanh|nhe hon)\b/, 'compress optimize reduce file size'],
+  [/\b(glb|gltf|fbx|obj|usd)\b/, 'glTF GLB FBX 3D model file format'],
+  [/\b(polygon|da giac|tam giac|luoi|mesh|topo)\b/, 'mesh polygon triangle count topology'],
+  [/\b(xuat|export)\b/, 'export pipeline'],
+  [/\b(nhay|platformer|mario|di canh)\b/, '2D platformer jump'],
+  [/\b(rig|xuong|khung xuong)\b/, 'rigging armature skeleton weights'],
+  [/\b(hoat anh|animate|chuyen dong nhan vat)\b/, 'character animation keyframes'],
+  [/\b(vat ly|va cham)\b/, 'physics collision rigid body'],
+  [/\b(anh sang|chieu sang)\b/, 'lighting'],
+  [/\b(chat lieu|vat lieu)\b/, 'materials shading'],
+  [/\b(texture|be mat)\b/, 'textures texturing'],
+  [/\b(render|dung hinh|xuat anh)\b/, 'rendering'],
+  [/\b(nhieu nguoi choi|multiplayer|online)\b/, 'multiplayer networking'],
+  [/\b(dieu khien|tu dong hoa)\b/, 'control automate via MCP'],
+  [/\b(cay co|thuc vat|cay coi)\b/, 'vegetation foliage trees plants'],
+  [/\b(dien thoai|mobile)\b/, 'mobile performance budget'],
+  [/\b(phat hanh|dang game|xuat ban)\b/, 'publish release store'],
+  [/\b(nhan vat)\b/, 'character'],
+  [/\b(canh|moi truong)\b/, 'scene environment'],
+  [/\b(phim|cinematic|quay)\b/, 'cinematic film camera shot'],
 ];
 
 export function expandQuery(q: string): string {

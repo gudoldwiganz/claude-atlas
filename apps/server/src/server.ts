@@ -160,7 +160,7 @@ app.get('/api/find', async (c) => {
   if (!q.trim()) return c.json([]);
   const qv = await queryVector(q);
   const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 20), pinned: pins, kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined }, qv);
-  return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, why: h.why, alsoAt: h.alsoAt.length })));
+  return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, rel: h.rel, why: h.why, alsoAt: h.alsoAt.length })));
 });
 
 // Cho hook: chỉ trả món THẬT SỰ gần (ngưỡng cao), tối đa 3, bỏ món đang tắt — im lặng là kết quả bình thường.

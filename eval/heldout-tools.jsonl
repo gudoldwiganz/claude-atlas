@@ -1,0 +1,13 @@
+// Bộ đề GIỮ RIÊNG 25/12: viết SAU khi chỉnh từ điển, KHÔNG dùng để chỉnh. Chỉ để đo thật.
+{"q":"tách UV cho model trước khi vẽ texture","expect":["/bl-uv-workflow","/blender-retopology-uv"]}
+{"q":"làm khói lửa hiệu ứng trong blender","expect":["/bl-vfx-fx","/blender-weather-fx","/blender-simulation"]}
+{"q":"thêm âm thanh 3D vào game three.js","expect":["/threejs-audio"]}
+{"q":"camera đi theo nhân vật trong game","expect":["/gd-camera-systems"]}
+{"q":"nhân vật mặc quần áo vải mô phỏng","expect":["/blender-clothing","/bl-cloth-sim","/blender-simulation"]}
+{"q":"tóc lông cho nhân vật","expect":["/bl-hair-groom","/blender-hair-grooming"]}
+{"q":"xuất model sang godot","expect":["/bl-godot-export","/blender-export-pipelines"]}
+{"q":"chọn vật thể bằng chuột trong cảnh 3D web","expect":["/threejs-interaction"]}
+{"q":"thực tế ảo VR trên trình duyệt","expect":["/threejs-webxr"]}
+{"q":"engine 3D cho web ngoài three.js","expect":["Babylon.js","/godogen-engine-guide"]}
+{"q":"phong cách anime cel shading","expect":["/bl-anime-style","/blender-stylized-npr"]}
+{"q":"dựng terrain địa hình rải đá cây","expect":["/blender-environment-kits","/bl-environment-artist","/bl-procedural-modeling"]}

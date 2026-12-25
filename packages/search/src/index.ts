@@ -20,6 +20,8 @@ export interface Hit {
   score: number;
   /** độ gần nghĩa 0–1 (cosine) nếu có */
   sim?: number;
+  /** độ hợp dùng để XẾP và CẮT: gần nghĩa + điểm khớp chữ */
+  rel?: number;
   /** chữ trùng (BM25) */
   matched: string[];
   /** các bản khác cùng tên gọi (bị che / cài trùng) */
@@ -45,6 +47,9 @@ export function searchText(o: Occurrence): string {
   const extra = o.kind === 'mcp' && Array.isArray(o.meta.tools) ? (o.meta.tools as string[]).join(' ') : '';
   return [o.description, o.whenToUse, outline, extra].filter(Boolean).join(' — ').slice(0, 1400);
 }
+
+/** Điểm cộng tối đa cho món khớp chữ hạng 1 (đo trên eval/*.jsonl, 25/12). */
+export const KEYWORD_BOOST = Number(process.env.ATLAS_KEYWORD_BOOST ?? 0); // ĐO 25/12 trên 55 câu: 0 → hit@3 89% · 0.05/0.08 → 85% (kéo mục tham khảo chung chung lên). Giữ 0.
 
 export class Searcher {
   items: Occurrence[];
@@ -117,14 +122,16 @@ export class Searcher {
       const b = bmRank.get(i), e = embRank.get(i);
       let s = 0;
       if (mode === 'bm25') s = b ? 1 / (1 + b.rank) : 0;
-      else if (mode === 'embed') s = e && e.sim >= minSim ? e.sim : 0;
+      // 25/12: tìm theo nghĩa làm nền + cộng nhỏ khi KHỚP CHỮ (tên kỹ thuật: glb, unreal, retopology…) — câu tiếng Việt
+      // nhiều chữ trước đây chỉ tìm theo nghĩa nên bỏ sót từ khoá. Cộng tối đa 0.08, giảm dần theo hạng khớp chữ.
+      else if (mode === 'embed') s = (e && e.sim >= minSim ? e.sim : 0) + (b ? KEYWORD_BOOST / (1 + b.rank / 3) : 0);
       else s = (b ? 1 / (60 + b.rank) : 0) + (e && e.sim >= minSim ? 1 / (60 + e.rank) : 0);
       if (s <= 0) continue;
       const o = this.items[i];
       const why = [e ? `gần nghĩa ${Math.round(e.sim * 100)}%` : '', b?.matched.length ? `trùng chữ: ${b.matched.join(', ')}` : '',
         o.usage && (o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0)) ? `đã dùng ${o.usage.typed + o.usage.auto + (o.usage.lifetime ?? 0)} lần` : 'chưa từng dùng',
         o.status.listing === 'hidden' ? 'Claude không thấy' : '', ''].filter(Boolean).join(' · ');
-      out.push({ item: o, score: s, sim: e?.sim, matched: b?.matched ?? [], alsoAt: (this.alsoAt.get(o.key) ?? []).filter((x) => x.id !== o.id), why });
+      out.push({ item: o, score: s, rel: mode === 'embed' ? s : e?.sim, sim: e?.sim, matched: b?.matched ?? [], alsoAt: (this.alsoAt.get(o.key) ?? []).filter((x) => x.id !== o.id), why });
     }
     // Ưu tiên nhẹ món anh từng dùng (tối đa +4% điểm) — dữ kiện thật, không đoán.
     for (const h of out) { const n = (h.item.usage?.typed ?? 0) + (h.item.usage?.auto ?? 0) + (h.item.usage?.lifetime ?? 0); if (n) h.score *= 1 + Math.min(0.04, Math.log10(1 + n) * 0.02); }
