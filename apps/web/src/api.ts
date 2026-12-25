@@ -13,7 +13,7 @@ export interface Item {
   status: { enabled: string; effective: string; listing: string };
   usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
   tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; purpose?: string; version?: string; hasKnowledge: boolean;
-  sim?: number; why?: string; alsoAt?: number;
+  sim?: number; why?: string; alsoAt?: number; vi?: string;
 }
 export interface CatalogRes {
   scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];

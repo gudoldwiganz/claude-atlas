@@ -5,7 +5,7 @@ import {
   Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List,
 } from 'lucide-react';
 import { api, type CatalogRes, type Detail, type Item } from './api';
-import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, usedCount, where } from './ui';
+import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, splitRelevant, usedCount, where } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
 import { ReviewDialog, History } from './Actions';
@@ -49,6 +49,11 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => (p === false ? '' : false)); }
       if (e.key === 'Escape') { setPalette(false); setOpen(undefined); }
+      // Gõ chữ ở bất cứ đâu (không đang ở ô nhập) là mở ô tìm với chữ đó — khỏi bấm ⌘K.
+      const t = e.target as HTMLElement;
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && /\S/.test(e.key) && !t.closest('input, textarea, select, [contenteditable]')) {
+        e.preventDefault(); setPalette((p) => (p === false ? e.key : p));
+      }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
@@ -108,7 +113,7 @@ export default function App() {
 
       {open && <DetailSheet id={open} {...ctx} onClose={() => setOpen(undefined)} onEnriched={load} />}
       {review && <ReviewDialog ops={review} onClose={() => setReview(undefined)} onDone={() => { load(); setHist((h) => h + 1); }} />}
-      {palette !== false && <Palette initial={palette} pins={pins} onClose={() => setPalette(false)} onOpen={(id) => { setPalette(false); setOpen(id); }} />}
+      {palette !== false && <Palette cat={cat} initial={palette} pins={pins} onClose={() => setPalette(false)} onOpen={(id) => { setPalette(false); setOpen(id); }} />}
     </div>
   );
 }
@@ -281,7 +286,7 @@ function Library({ cat, kind, setKind, onOpen, pins }: Ctx & { kind: string; set
     if (!qq) { setSem(undefined); return; }
     setSearching(true);
     const t = setTimeout(() => api.find(qq, kind === 'all' ? undefined : kind, 60)
-      .then((r) => setSem({ q: qq, rank: new Map(r.map((h, n) => [h.id, n])), why: new Map(r.map((h) => [h.id, h.why ?? ''])) }))
+      .then((r) => { const { strong } = splitRelevant(r); setSem({ q: qq, rank: new Map(strong.map((h, n) => [h.id, n])), why: new Map(strong.map((h) => [h.id, h.why ?? ''])) }); })
       .catch(() => setSem(undefined)).finally(() => setSearching(false)), 280);
     return () => clearTimeout(t);
   }, [q, kind]);
@@ -400,7 +405,7 @@ function ItemCard({ i, onOpen, pinned }: { i: Item; onOpen: (id: string) => void
         </div>
         {i.warnings > 0 && <AlertTriangle size={14} className="shrink-0 text-[#b8664f]" />}
       </div>
-      <p className="clamp-2 mt-3 text-[13px] leading-[1.55] text-ink-2">{i.description || <span className="text-ink-3">Không có mô tả.</span>}</p>
+      <p className="clamp-2 mt-3 text-[13px] leading-[1.55] text-ink-2">{i.vi || i.description || <span className="text-ink-3">Không có mô tả.</span>}</p>
       <div className="mt-auto flex items-end gap-2 pt-4">
         {i.status.listing !== 'unknown' && <SeenPill l={i.status.listing} />}
         {i.status.enabled === 'no' && <span className="inline-flex h-5 items-center rounded-full bg-[#f6e7e1] px-2 text-[11.5px] font-medium text-[#94493a]">Tắt</span>}
@@ -434,7 +439,7 @@ function Row({ i, onOpen, pinned }: { i: Item; onOpen: (id: string) => void; pin
         {i.warnings > 0 && <AlertTriangle size={12} className="shrink-0 text-[#b8664f]" />}
       </span>
       <span><KindBadge kind={i.kind} /></span>
-      <span className="truncate text-[13px] text-ink-2">{i.description}</span>
+      <span className="truncate text-[13px] text-ink-2">{i.vi || i.description}</span>
       <span><SeenPill l={i.status.listing} /></span>
       <span className="tnum text-right text-[13px]">{n ? <span className="font-medium">{n}</span> : <span className="text-ink-3">{i.usage ? 'Chưa' : '—'}</span>}</span>
     </button>
@@ -649,43 +654,64 @@ const KList = ({ title, color, items }: { title: string; color: string; items: s
 );
 
 // ───────────────────────────── ⌘K ─────────────────────────────
-function Palette({ initial, onClose, onOpen }: { initial: string; pins: Set<string>; onClose: () => void; onOpen: (id: string) => void }) {
+function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial: string; pins: Set<string>; onClose: () => void; onOpen: (id: string) => void }) {
   const [q, setQ] = useState(initial);
   const [res, setRes] = useState<Item[]>([]);
   const [sel, setSel] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [by, setBy] = useState<'bundle' | 'kind'>('bundle');
+  const [by, setBy] = useState<'rank' | 'bundle' | 'kind'>('rank');
+  const [topic, setTopic] = useState<string>();       // lọc nhanh theo chủ đề (mục đích)
+  const [more, setMore] = useState(false);            // hiện cả món ít liên quan
   const [copied, setCopied] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { inp.current?.focus(); }, []);
+  useEffect(() => { const el = inp.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   useEffect(() => {
-    if (!q.trim()) { setRes([]); return; }
+    if (!q.trim()) { setRes([]); setLoading(false); return; }
     setLoading(true);
-    const t = setTimeout(() => api.find(q, undefined, 40).then((r) => { setRes(r); setSel(0); }).finally(() => setLoading(false)), 250);
+    const t = setTimeout(() => api.find(q, undefined, 40).then((r) => { setRes(r); setSel(0); setMore(false); }).finally(() => setLoading(false)), 140);
     return () => clearTimeout(t);
   }, [q]);
-  // Nhóm theo BỘ (mặc định) hoặc theo loại; nhóm nào chứa món hợp nhất đứng trước, thứ tự xếp hạng giữ nguyên bên trong.
+  const label = useMemo(() => new Map((cat?.purposes ?? []).map((p) => [p.id, p.label])), [cat]);
+  // Chưa gõ mà bấm chủ đề ⇒ duyệt cả chủ đề đó (món dùng nhiều lên đầu). Đã gõ ⇒ lọc kết quả.
+  const { strong, weak } = useMemo(() => {
+    if (!q.trim()) {
+      if (!topic || !cat) return { strong: [] as Item[], weak: [] as Item[] };
+      const all = cat.items.filter((i) => i.purpose === topic && ['skill', 'command', 'agent', 'mcp', 'plugin'].includes(i.kind));
+      return { strong: [...all].sort((a, b) => usedCount(b) - usedCount(a) || a.invocation.localeCompare(b.invocation)), weak: [] as Item[] };
+    }
+    const r = topic ? res.filter((i) => i.purpose === topic) : res;
+    return topic ? { strong: r, weak: [] as Item[] } : splitRelevant(r);
+  }, [q, res, topic, cat]);
+  const shown = more ? [...strong, ...weak] : strong;
+  const topicCounts = useMemo(() => {
+    const src = q.trim() ? res : cat?.items ?? [];
+    const m = new Map<string, number>();
+    for (const i of src) if (i.purpose && (q.trim() || ['skill', 'command', 'agent', 'mcp', 'plugin'].includes(i.kind))) m.set(i.purpose, (m.get(i.purpose) ?? 0) + 1);
+    return m;
+  }, [q, res, cat]);
   const grouped = useMemo(() => {
     const g = new Map<string, { title: string; sub?: string; icon: React.ReactNode; items: Item[] }>();
-    for (const r of res) {
+    for (const r of shown) {
       let id: string, title: string, sub: string | undefined, icon: React.ReactNode;
-      if (by === 'kind') { id = r.kind === 'command' ? 'skill' : r.kind; title = KIND[id]?.label ?? id; icon = <KindIcon kind={id} size={14} />; }
+      if (by === 'rank') { id = ''; title = ''; icon = null; }
+      else if (by === 'kind') { id = r.kind === 'command' ? 'skill' : r.kind; title = KIND[id]?.label ?? id; icon = <KindIcon kind={id} size={14} />; }
       else { const b = bundleOf(r); id = b.id; title = b.label; sub = b.type === 'repo' ? 'bộ cài rời' : b.type === 'plugin' ? 'plugin' : b.type === 'project' ? 'project' : undefined; icon = /game/i.test(b.label) ? <Gamepad2 size={14} /> : <Layers size={14} />; }
       if (!g.has(id)) g.set(id, { title, sub, icon, items: [] });
       g.get(id)!.items.push(r);
     }
     return [...g.entries()];
-  }, [res, by]);
+  }, [shown, by]);
   const flat = grouped.flatMap(([, x]) => x.items);
   const cur = flat[sel];
   useEffect(() => { list.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }, [sel]);
   useEffect(() => { setCopied(false); }, [sel]);
+  useEffect(() => { setSel(0); }, [topic, more]);
   // Danh sách chỉ mang 260 ký tự mô tả; phần xem trước tải bản ĐẦY ĐỦ của món đang chọn (nhớ lại, không tải lại).
-  const [full, setFull] = useState<Record<string, string>>({});
+  const [full, setFull] = useState<Record<string, Detail>>({});
   useEffect(() => {
-    if (!cur || full[cur.id] !== undefined || (cur.description ?? '').length < 260) return;
-    const t = setTimeout(() => api.item(cur.id).then((d) => setFull((f) => ({ ...f, [cur.id]: d.item?.description ?? '' }))).catch(() => {}), 120);
+    if (!cur || full[cur.id]) return;
+    const t = setTimeout(() => api.item(cur.id).then((d) => setFull((f) => ({ ...f, [cur.id]: d }))).catch(() => {}), 120);
     return () => clearTimeout(t);
   }, [cur, full]);
   const key = (e: React.KeyboardEvent) => {
@@ -695,83 +721,106 @@ function Palette({ initial, onClose, onOpen }: { initial: string; pins: Set<stri
     if (e.key === 'Escape') onClose();
   };
   const pct = (r: Item) => (r.sim ? Math.round(r.sim * 100) : undefined);
+  const d = cur ? full[cur.id] : undefined;
+  const topics = (cat?.purposes ?? []).filter((p) => topicCounts.get(p.id));
+  const icons: Record<string, React.ReactNode> = { game: <Gamepad2 size={14} />, ui: <Paintbrush size={14} />, docs: <Presentation size={14} />, code: <Bug size={14} />, research: <Telescope size={14} />, brain: <Sparkles size={14} />, plan: <List size={14} />, ops: <Network size={14} /> };
+  const browsing = !q.trim() && !!topic;
   let idx = -1;
   return (
     <div className="fade-in fixed inset-0 z-40 flex items-start justify-center bg-[#211d18]/30 pt-[6vh]" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="pop-in flex h-[84vh] w-[min(1180px,95vw)] flex-col overflow-hidden rounded-[24px] border border-line-strong bg-canvas shadow-[0_30px_80px_rgba(16,24,40,.22),0_2px_6px_rgba(16,24,40,.06)]">
-        <div className="flex items-center gap-3 border-b border-line px-6">
+        <div className="flex items-center gap-3 px-6">
           <Search size={20} className="text-ink-3" />
-          <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì? vd: làm game platformer, sửa lỗi web trắng trang…" className="h-[68px] flex-1 bg-transparent text-[18px] outline-none placeholder:text-ink-3" />
-          {loading && <RefreshCw size={16} className="animate-spin text-ink-3" />}
-          {res.length > 0 && <span className="tnum text-[12.5px] text-ink-3">{res.length} món</span>}
-          {res.length > 0 && <Seg v={by} set={setBy} opts={[['bundle', 'Theo bộ'], ['kind', 'Theo loại']]} />}
+          <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì? vd: làm game platformer, sửa lỗi web trắng trang…" className="h-[66px] flex-1 bg-transparent text-[18px] outline-none placeholder:text-ink-3" />
+          {loading ? <RefreshCw size={16} className="animate-spin text-ink-3" /> : q && <button onClick={() => { setQ(''); inp.current?.focus(); }} aria-label="Xoá" className="text-ink-3 hover:text-ink"><X size={16} /></button>}
+          {flat.length > 0 && <Seg v={by} set={setBy} opts={[['rank', 'Hợp nhất'], ['bundle', 'Theo bộ'], ['kind', 'Theo loại']]} />}
         </div>
-        {!q ? (
+        {/* Lọc nhanh theo chủ đề — bấm là thu hẹp; chưa gõ gì thì bấm để duyệt cả chủ đề */}
+        <div className="scroll flex gap-2 overflow-x-auto border-b border-line px-6 pb-3">
+          <button onClick={() => setTopic(undefined)} className={`h-8 shrink-0 rounded-full px-3.5 text-[13px] transition-colors ${!topic ? 'bg-accent text-white' : 'border border-line bg-panel text-ink-2 hover:text-ink'}`}>Tất cả</button>
+          {topics.map((p) => (
+            <button key={p.id} onClick={() => setTopic(topic === p.id ? undefined : p.id)} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors ${topic === p.id ? 'bg-accent text-white' : 'border border-line bg-panel text-ink-2 hover:text-ink'}`}>
+              {icons[p.id]}{p.label}<span className={`tnum text-[11.5px] ${topic === p.id ? 'text-white/75' : 'text-ink-3'}`}>{topicCounts.get(p.id)}</span>
+            </button>
+          ))}
+        </div>
+        {!q.trim() && !topic ? (
           <div className="scroll flex-1 overflow-y-auto p-6">
-            <div className="pb-3 text-[13px] font-medium text-ink-3">Thử hỏi theo việc, không cần nhớ tên</div>
+            <div className="pb-3 text-[13px] font-medium text-ink-3">Gõ việc anh muốn làm, hoặc bấm một chủ đề ở trên để xem hết món trong đó</div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
-              {INTENTS.map(({ label, q: iq, icon: I }) => (
-                <button key={label} onClick={() => setQ(iq)} className="lift flex items-center gap-3 rounded-[16px] border border-line bg-panel px-4 py-4 text-left hover:border-line-strong">
+              {INTENTS.map(({ label: l, q: iq, icon: I }) => (
+                <button key={l} onClick={() => setQ(iq)} className="lift flex items-center gap-3 rounded-[16px] border border-line bg-panel px-4 py-4 text-left hover:border-line-strong">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-accent-soft text-accent"><I size={18} /></span>
-                  <span><span className="block text-[14.5px] font-medium text-ink">{label}</span><span className="block text-[12.5px] text-ink-3">{iq}</span></span>
+                  <span><span className="block text-[14.5px] font-medium text-ink">{l}</span><span className="block text-[12.5px] text-ink-3">{iq}</span></span>
                 </button>
               ))}
             </div>
           </div>
         ) : (
           <div className="flex min-h-0 flex-1">
-            <div ref={list} className="scroll w-[56%] shrink-0 overflow-y-auto border-r border-line p-3">
-              {!loading && !res.length && <Empty icon={<Search size={18} />} title="Không có món nào đã cài phù hợp" body="Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác." />}
-              {res.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
+            <div ref={list} className="scroll w-[54%] shrink-0 overflow-y-auto border-r border-line p-3">
+              {!loading && !flat.length && <Empty icon={<Search size={18} />} title={topic ? 'Chủ đề này không có món nào khớp' : 'Không có món nào đã cài phù hợp'} body={topic ? 'Bấm "Tất cả" để bỏ lọc chủ đề.' : 'Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác.'} />}
+              {!browsing && flat.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
+              {flat.length > 0 && <div className="px-2.5 pb-1 pt-2 text-[12.5px] text-ink-3">{browsing ? <>Chủ đề <b className="text-ink">{label.get(topic!)}</b> · {flat.length} món, dùng nhiều lên đầu</> : <><b className="text-ink">{strong.length} món hợp</b>{topic && <> trong chủ đề {label.get(topic)}</>}, xếp từ hợp nhất</>}</div>}
               {grouped.map(([id, g]) => (
-                <div key={id} className="mb-3">
-                  <div className="sticky top-0 z-[1] flex items-center gap-2 bg-canvas/95 px-2.5 pb-1.5 pt-2.5 backdrop-blur">
+                <div key={id} className="mb-2">
+                  {id && <div className="sticky top-0 z-[1] flex items-center gap-2 bg-canvas/95 px-2.5 pb-1.5 pt-2.5 backdrop-blur">
                     <span className="grid h-6 w-6 place-items-center rounded-[8px] bg-accent-soft text-accent">{g.icon}</span>
                     <span className="text-[14px] font-semibold text-ink">{g.title}</span>
                     {g.sub && <span className="text-[11.5px] text-ink-3">{g.sub}</span>}
                     <span className="tnum ml-auto text-[12px] text-ink-3">{g.items.length}</span>
-                  </div>
+                  </div>}
                   {g.items.map((r) => {
                     idx++;
                     const i = idx;
                     return (
-                      <button key={r.id} data-i={i} onMouseMove={() => setSel(i)} onClick={() => onOpen(r.id)} className={`flex w-full items-start gap-3 rounded-[12px] px-3 py-2.5 text-left transition-colors ${i === sel ? 'bg-accent-soft' : 'hover:bg-hover'}`}>
-                        <span className="mt-0.5"><KindIcon kind={r.kind} size={16} /></span>
+                      <button key={r.id} data-i={i} onMouseMove={() => setSel(i)} onClick={() => onOpen(r.id)} className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left transition-colors ${i === sel ? 'bg-accent-soft' : 'hover:bg-hover'}`}>
+                        <KindIcon kind={r.kind} size={16} />
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-2"><span className="truncate font-mono text-[13.5px] font-medium text-ink">{r.invocation}</span>
-                            {r.status.listing === 'name-only' && <SeenPill l="name-only" />}{r.status.enabled === 'no' && <span className="rounded-full bg-[#f6e7e1] px-1.5 text-[11px] font-medium text-[#94493a]">Tắt</span>}</span>
-                          {r.description && <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-[1.45] text-ink-2">{r.description}</span>}
+                          <span className="flex items-baseline gap-2"><span className="truncate font-mono text-[13.5px] font-medium text-ink">{r.invocation}</span>
+                            {by !== 'bundle' && <span className="shrink-0 truncate text-[11.5px] text-ink-3">{bundleOf(r).label}</span>}</span>
+                          <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{r.vi || r.description}</span>
                         </span>
-                        {pct(r) !== undefined && <span className="tnum mt-0.5 shrink-0 rounded-full bg-panel px-2 py-0.5 text-[11px] text-ink-3">{pct(r)}%</span>}
+                        {i === sel && <CornerDownLeft size={14} className="shrink-0 text-ink-3" />}
                       </button>
                     );
                   })}
                 </div>
               ))}
+              {!browsing && !topic && weak.length > 0 && (
+                <button onClick={() => setMore((m) => !m)} className="mt-1 w-full rounded-[12px] border border-dashed border-line-strong py-2.5 text-[13px] text-ink-2 hover:bg-hover">
+                  {more ? 'Ẩn bớt món ít liên quan' : `Xem thêm ${weak.length} món ít liên quan`}
+                </button>
+              )}
             </div>
             <div className="scroll min-w-0 flex-1 overflow-y-auto bg-rail/60 p-7">
               {cur ? (
-                <div key={cur.id} className="fade-in">
-                  <div className="flex items-center gap-2 text-[12.5px] text-ink-3"><KindBadge kind={cur.kind} /><span>{bundleOf(cur).label}</span></div>
+                <div key={cur.id}>
+                  <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3"><KindBadge kind={cur.kind} /><span>{bundleOf(cur).label}</span>
+                    {pct(cur) !== undefined && <span className="tnum rounded-full bg-canvas px-2 py-0.5">hợp {pct(cur)}%</span>}
+                    {cur.status.listing === 'name-only' && <SeenPill l="name-only" />}</div>
                   <h3 className="mt-3 break-all font-mono text-[22px] text-ink">{cur.invocation}</h3>
-                  {cur.description && <p className="mt-3 text-[14.5px] leading-[1.6] text-ink-2">{full[cur.id] || cur.description}{!full[cur.id] && cur.description.length >= 260 ? '…' : ''}</p>}
+                  {(d?.knowledge?.summary || cur.vi) && <p className="mt-3 text-[15px] leading-[1.6] text-ink">{d?.knowledge?.summary || cur.vi}</p>}
+                  {d?.knowledge?.whenToUse?.length ? (
+                    <div className="mt-4"><div className="text-[12.5px] font-semibold text-[#5b7a4a]">Khi nào dùng</div>
+                      <ul className="mt-1.5 space-y-1 text-[13.5px] text-ink-2">{d.knowledge.whenToUse.slice(0, 4).map((x) => <li key={x} className="flex gap-2"><span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[#5b7a4a]" />{x}</li>)}</ul></div>
+                  ) : null}
                   <div className="mt-5 flex items-center gap-2 rounded-[14px] border border-line bg-canvas px-4 py-3">
                     <code className="flex-1 truncate font-mono text-[13.5px]">{cur.invocation}</code>
                     <button onClick={() => { copy(cur.invocation); setCopied(true); }} className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-[12.5px] hover:bg-hover">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Đã copy' : 'Copy'}</button>
                   </div>
-                  <dl className="mt-5 space-y-2.5 text-[13px]">
-                    <div className="flex gap-3"><dt className="w-28 shrink-0 text-ink-3">Vì sao hợp</dt><dd className="text-ink-2">{cur.why}</dd></div>
-                    <div className="flex gap-3"><dt className="w-28 shrink-0 text-ink-3">Thuộc bộ</dt><dd className="text-ink-2">{bundleOf(cur).sub ?? bundleOf(cur).label}</dd></div>
-                    <div className="flex gap-3"><dt className="w-28 shrink-0 text-ink-3">Đã dùng</dt><dd className="text-ink-2">{usedCount(cur) ? `${usedCount(cur)} lần` : 'chưa lần nào'}</dd></div>
-                  </dl>
-                  <button onClick={() => onOpen(cur.id)} className="mt-6 inline-flex h-10 items-center gap-2 rounded-full bg-accent px-5 text-[13.5px] font-medium text-white hover:bg-[#2a3449]">Xem chi tiết<CornerDownLeft size={14} /></button>
+                  {(d?.item?.description || cur.description) && (
+                    <details className="mt-4 text-[13px] text-ink-2"><summary className="cursor-pointer text-ink-3 hover:text-ink">Mô tả gốc (tiếng Anh)</summary><p className="mt-2 leading-[1.6]">{d?.item?.description || cur.description}</p></details>
+                  )}
+                  <div className="mt-4 text-[12.5px] text-ink-3">{usedCount(cur) ? `Đã dùng ${usedCount(cur)} lần` : 'Chưa dùng lần nào'}{bundleOf(cur).sub ? ` · ${bundleOf(cur).sub}` : ''}</div>
+                  <button onClick={() => onOpen(cur.id)} className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-accent px-5 text-[13.5px] font-medium text-white hover:bg-[#2a3449]">Xem chi tiết<CornerDownLeft size={14} /></button>
                 </div>
               ) : <div className="grid h-full place-items-center text-[13px] text-ink-3">Rê chuột hoặc dùng ↑↓ để xem trước</div>}
             </div>
           </div>
         )}
         <div className="flex items-center gap-4 border-t border-line bg-rail px-6 py-2.5 text-[12px] text-ink-3">
-          <span>↑↓ chọn</span><span>↵ mở chi tiết</span><span>Esc đóng</span><span className="ml-auto">Tìm theo nghĩa, chạy trên máy</span>
+          <span>↑↓ chọn</span><span>↵ mở chi tiết</span><span>Esc đóng</span><span>Mẹo: gõ chữ ở bất cứ đâu là mở ô tìm</span><span className="ml-auto">Tìm theo nghĩa, chạy trên máy</span>
         </div>
       </div>
     </div>

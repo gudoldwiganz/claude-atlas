@@ -66,6 +66,15 @@ export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'o
   return { id: 'own', label: 'Món lẻ của anh', sub: 'Tự viết hoặc cài tay, không thuộc bộ nào', type: 'own', order: 0 };
 }
 
+/** Tách kết quả tìm: "hợp" = gần nghĩa ≥ max(0.36, điểm đầu − 0.1), luôn giữ ít nhất 3 món; phần còn lại là "ít liên quan". */
+export function splitRelevant<T extends { sim?: number }>(hits: T[]): { strong: T[]; weak: T[] } {
+  const top = hits.find((h) => h.sim !== undefined)?.sim;
+  if (top === undefined) return { strong: hits, weak: [] };
+  const cut = Math.max(0.36, top - 0.1);
+  const strong = hits.filter((h, n) => n < 3 || (h.sim ?? 0) >= cut);
+  return { strong, weak: hits.filter((h) => !strong.includes(h)) };
+}
+
 export const usedCount = (i: Item) => (i.usage ? i.usage.typed + i.usage.auto + (i.usage.lifetime ?? 0) : 0);
 
 export const ago = (iso?: string) => {
