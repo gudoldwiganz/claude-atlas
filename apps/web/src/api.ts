@@ -19,13 +19,13 @@ export interface Item {
   status: { enabled: string; effective: string; listing: string };
   usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
   tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; purpose?: string; version?: string; hasKnowledge: boolean;
-  sim?: number; why?: string; alsoAt?: number; vi?: string;
+  sim?: number; why?: string; alsoAt?: number; vi?: string; stage?: string;
 }
 export interface CatalogRes {
   scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];
   listing?: { at?: string; total: number; withDescription: number; truncated?: number; nameOnly: number; chars: number; source: string };
   rels: Array<{ from: string; to: string; type: string }>; contains: Array<[string, string]>;
-  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[]; hookCommand: string; projects: string[]; hookOn: boolean; purposes: Array<{ id: string; label: string }>;
+  diff?: { at: string; added: Brief[]; removed: Brief[]; changed: Brief[] }; embeddings: boolean; pins: string[]; hookCommand: string; projects: string[]; hookOn: boolean; purposes: Array<{ id: string; label: string }>; stages?: Array<{ id: string; label: string }>;
 }
 export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off'; file?: string } | { type: 'atlas_hook'; enabled: boolean; command: string } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
 export interface PlanRes { id: string; ops: Op[]; warnings: string[]; cli: string[]; files: Array<{ file: string; diff: string[] }> }

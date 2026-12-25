@@ -47,8 +47,18 @@ const PURPOSES = [
   { id: 'brain', label: 'Ghi nhớ & tri thức', text: 'memory, notes, knowledge base, second brain, ingest, recall past sessions' },
   { id: 'ops', label: 'Hệ thống & tích hợp', text: 'integrations, MCP servers, deployment, automation, hooks, configuration, security, plugins' },
 ];
+// BƯỚC trong một quy trình làm việc (chung cho mọi loại việc) — để xem kết quả theo thứ tự làm: ý tưởng → … → phát hành.
+const STAGES = [
+  { id: '1-idea', label: 'Lên ý tưởng & kế hoạch', text: 'brainstorming ideas, concept, scoping, planning, requirements, writing a brief or spec, deciding what to build, choosing next step' },
+  { id: '2-design', label: 'Thiết kế', text: 'designing systems and mechanics, architecture decisions, UX flows, level design, game design document, art direction and visual style' },
+  { id: '3-build', label: 'Xây dựng', text: 'implementing code, programming features, engine and project setup, gameplay code, UI components, networking, integration' },
+  { id: '4-assets', label: 'Nội dung & tài nguyên', text: 'creating content and assets: art, sprites, 3D models, textures, audio, sound effects, music, animation, dialogue and narrative text, localization' },
+  { id: '5-test', label: 'Kiểm thử & sửa lỗi', text: 'testing, QA, debugging, fixing bugs, code review, performance profiling, balancing, playtesting, security audit' },
+  { id: '6-ship', label: 'Phát hành & vận hành', text: 'shipping and release: packaging builds for platforms, publishing to store, deploy, patch notes, changelog, live operations, community' },
+];
 let searcher = buildSearcher();
 let purposeOf = searcher.classify(PURPOSES);
+let stageOf = searcher.classify(STAGES, 0);
 const knowledge = new KnowledgeStore(join(atlasHome(), 'knowledge.json'));
 // Ghim ⭐: lựa chọn của anh, lưu riêng, không đụng cấu hình Claude Code.
 const PINS = join(atlasHome(), 'pins.json');
@@ -73,7 +83,7 @@ const slim = (o: Occurrence) => ({
   id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, origin: o.pluginId ? undefined : o.origin, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
   usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
-  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: viLine(knowledge.get(o)?.summary),
+  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), stage: stageOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: viLine(knowledge.get(o)?.summary),
 });
 
 /** Đọc nội dung gốc — chỉ những file thuộc catalog (không có đường đọc file tuỳ ý). */
@@ -104,7 +114,7 @@ app.get('/api/catalog', (c) => c.json({
   contains: cat.relationships.filter((r) => r.type === 'contains').map((r) => [r.from, r.to]),
   diff: store.lastDiff(), embeddings: !!searcher.vecs, pins: [...pins], hookCommand: `node ${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), '../../../hook/atlas-suggest.mjs'))}`,
   projects: [...new Set(cat.occurrences.map((o) => o.projectRoot).filter((p): p is string => !!p && p.startsWith('/')))].sort(),
-  hookOn: (cat.occurrences.some((o) => o.kind === 'hook' && String(o.meta.target ?? '').includes('atlas-suggest'))), purposes: PURPOSES.map(({ id, label }) => ({ id, label })),
+  hookOn: (cat.occurrences.some((o) => o.kind === 'hook' && String(o.meta.target ?? '').includes('atlas-suggest'))), purposes: PURPOSES.map(({ id, label }) => ({ id, label })), stages: STAGES.map(({ id, label }) => ({ id, label })),
 }));
 
 app.get('/api/item/:id', (c) => {
@@ -210,6 +220,7 @@ app.post('/api/scan', (c) => {
   cat = rescan(true);
   searcher = buildSearcher();
   purposeOf = searcher.classify(PURPOSES);
+  stageOf = searcher.classify(STAGES, 0);
   return c.json({ ok: true, n: cat.occurrences.length, diff: store.lastDiff() });
 });
 

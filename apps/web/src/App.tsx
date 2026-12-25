@@ -659,7 +659,8 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   const [res, setRes] = useState<Item[]>([]);
   const [sel, setSel] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [by, setBy] = useState<'rank' | 'bundle' | 'kind'>('rank');
+  const [by, setBy] = useState<'bundle' | 'stage' | 'rank'>('bundle');
+  const [pack, setPack] = useState<string>();         // lọc theo một bộ cài (pack)
   const [topic, setTopic] = useState<string>();       // lọc nhanh theo chủ đề (mục đích)
   const [more, setMore] = useState(false);            // hiện cả món ít liên quan
   const [copied, setCopied] = useState(false);
@@ -674,6 +675,8 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
     return () => clearTimeout(t);
   }, [q]);
   const label = useMemo(() => new Map((cat?.purposes ?? []).map((p) => [p.id, p.label])), [cat]);
+  const stageLabel = useMemo(() => new Map((cat?.stages ?? []).map((p) => [p.id, p.label])), [cat]);
+  const stageNo = (id: string) => Number(id.split('-')[0]) || 0;
   // Chưa gõ mà bấm chủ đề ⇒ duyệt cả chủ đề đó (món dùng nhiều lên đầu). Đã gõ ⇒ lọc kết quả.
   const { strong, weak } = useMemo(() => {
     if (!q.trim()) {
@@ -684,7 +687,14 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
     const r = topic ? res.filter((i) => i.purpose === topic) : res;
     return topic ? { strong: r, weak: [] as Item[] } : splitRelevant(r);
   }, [q, res, topic, cat]);
-  const shown = more ? [...strong, ...weak] : strong;
+  const base = more ? [...strong, ...weak] : strong;
+  // Các bộ (pack) có món trong kết quả — để bấm lọc. Đếm trên kết quả chưa lọc bộ.
+  const packs = useMemo(() => {
+    const m = new Map<string, { b: ReturnType<typeof bundleOf>; n: number }>();
+    for (const r of base) { const b = bundleOf(r); const x = m.get(b.id); if (x) x.n++; else m.set(b.id, { b, n: 1 }); }
+    return [...m.values()].sort((a, b) => b.n - a.n);
+  }, [base]);
+  const shown = pack ? base.filter((r) => bundleOf(r).id === pack) : base;
   const topicCounts = useMemo(() => {
     const src = q.trim() ? res : cat?.items ?? [];
     const m = new Map<string, number>();
@@ -696,18 +706,26 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
     for (const r of shown) {
       let id: string, title: string, sub: string | undefined, icon: React.ReactNode;
       if (by === 'rank') { id = ''; title = ''; icon = null; }
-      else if (by === 'kind') { id = r.kind === 'command' ? 'skill' : r.kind; title = KIND[id]?.label ?? id; icon = <KindIcon kind={id} size={14} />; }
+      else if (by === 'stage') { id = r.stage ?? '9'; const n = stageNo(id); title = n ? `Bước ${n} · ${stageLabel.get(id)}` : 'Khác'; icon = <span className="text-[12px] font-semibold">{n || '·'}</span>; }
       else { const b = bundleOf(r); id = b.id; title = b.label; sub = b.type === 'repo' ? 'bộ cài rời' : b.type === 'plugin' ? 'plugin' : b.type === 'project' ? 'project' : undefined; icon = /game/i.test(b.label) ? <Gamepad2 size={14} /> : <Layers size={14} />; }
       if (!g.has(id)) g.set(id, { title, sub, icon, items: [] });
       g.get(id)!.items.push(r);
     }
-    return [...g.entries()];
-  }, [shown, by]);
+    const e = [...g.entries()];
+    return by === 'stage' ? e.sort((a, b) => a[0].localeCompare(b[0])) : e;
+  }, [shown, by, stageLabel]);
   const flat = grouped.flatMap(([, x]) => x.items);
   const cur = flat[sel];
+  // LỘ TRÌNH GỢI Ý: mỗi bước làm lấy 1–2 món hợp nhất (danh sách đã xếp theo độ hợp) ⇒ "làm việc này thì dùng gì trước, gì sau".
+  const roadmap = useMemo(() => {
+    const m = new Map<string, Item[]>();
+    for (const r of shown) { if (!r.stage || r.stage === 'other') continue; const l = m.get(r.stage) ?? []; if (l.length < 2) m.set(r.stage, [...l, r]); }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [shown]);
   useEffect(() => { list.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }, [sel]);
   useEffect(() => { setCopied(false); }, [sel]);
-  useEffect(() => { setSel(0); }, [topic, more]);
+  useEffect(() => { setSel(0); }, [topic, more, pack, by]);
+  useEffect(() => { setPack(undefined); }, [q, topic]);
   // Danh sách chỉ mang 260 ký tự mô tả; phần xem trước tải bản ĐẦY ĐỦ của món đang chọn (nhớ lại, không tải lại).
   const [full, setFull] = useState<Record<string, Detail>>({});
   useEffect(() => {
@@ -734,7 +752,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
           <Search size={20} className="text-ink-3" />
           <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì? vd: làm game platformer, sửa lỗi web trắng trang…" className="h-[66px] flex-1 bg-transparent text-[18px] outline-none placeholder:text-ink-3" />
           {loading ? <RefreshCw size={16} className="animate-spin text-ink-3" /> : q && <button onClick={() => { setQ(''); inp.current?.focus(); }} aria-label="Xoá" className="text-ink-3 hover:text-ink"><X size={16} /></button>}
-          {flat.length > 0 && <Seg v={by} set={setBy} opts={[['rank', 'Hợp nhất'], ['bundle', 'Theo bộ'], ['kind', 'Theo loại']]} />}
+          {(flat.length > 0 || pack) && <Seg v={by} set={setBy} opts={[['bundle', 'Theo bộ'], ['stage', 'Theo bước làm'], ['rank', 'Hợp nhất']]} />}
         </div>
         {/* Lọc nhanh theo chủ đề — bấm là thu hẹp; chưa gõ gì thì bấm để duyệt cả chủ đề */}
         <div className="scroll flex gap-2 overflow-x-auto border-b border-line px-6 pb-3">
@@ -745,6 +763,16 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
             </button>
           ))}
         </div>
+        {packs.length > 1 && (
+          <div className="scroll flex items-center gap-2 overflow-x-auto border-b border-line px-6 py-2.5">
+            <span className="shrink-0 text-[12.5px] font-medium text-ink-3">Bộ đã cài:</span>
+            {packs.map(({ b, n }) => (
+              <button key={b.id} onClick={() => setPack(pack === b.id ? undefined : b.id)} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors ${pack === b.id ? 'bg-[#b07a3a] text-white' : 'border border-[#e3d3bb] bg-[#f7efe2] text-[#6b4c26] hover:border-[#c9a77a]'}`}>
+                {/game/i.test(b.label) ? <Gamepad2 size={13} /> : <Layers size={13} />}{b.label}<span className={`tnum text-[11.5px] ${pack === b.id ? 'text-white/75' : 'text-[#a08460]'}`}>{n}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {!q.trim() && !topic ? (
           <div className="scroll flex-1 overflow-y-auto p-6">
             <div className="pb-3 text-[13px] font-medium text-ink-3">Gõ việc anh muốn làm, hoặc bấm một chủ đề ở trên để xem hết món trong đó</div>
@@ -762,13 +790,34 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
             <div ref={list} className="scroll w-[54%] shrink-0 overflow-y-auto border-r border-line p-3">
               {!loading && err && <Empty icon={<AlertTriangle size={18} />} title="Không tìm được, lỗi kết nối server" body={err} />}
               {!loading && !err && !flat.length && <Empty icon={<Search size={18} />} title={topic ? 'Chủ đề này không có món nào khớp' : 'Không có món nào đã cài phù hợp'} body={topic ? 'Bấm "Tất cả" để bỏ lọc chủ đề.' : 'Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác.'} />}
+              {roadmap.length >= 2 && (
+                <div className="mx-1 mb-3 mt-1 rounded-[16px] border border-[#e3d3bb] bg-[#fbf6ee] p-4">
+                  <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink"><Network size={15} className="text-[#8a5f2c]" />Lộ trình gợi ý{pack ? ` trong bộ ${packs.find((x) => x.b.id === pack)?.b.label ?? ''}` : ''}<span className="text-[12px] font-normal text-ink-3">· dùng theo thứ tự từ trên xuống</span></div>
+                  <ol className="mt-3 space-y-2">
+                    {roadmap.map(([st, its]) => (
+                      <li key={st} className="flex items-start gap-3">
+                        <span className="tnum mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent text-[11.5px] font-semibold text-white">{stageNo(st)}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12px] text-ink-3">{stageLabel.get(st)}</span>
+                          <span className="mt-0.5 flex flex-wrap gap-1.5">
+                            {its.map((r) => <button key={r.id} onClick={() => onOpen(r.id)} title={r.vi || r.description} className="rounded-[8px] border border-line bg-canvas px-2 py-0.5 font-mono text-[12.5px] text-ink hover:border-accent hover:text-accent">{r.invocation}</button>)}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
               {!browsing && flat.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
+              {by === 'stage' && flat.length > 0 && <div className="mx-1 mb-1 mt-2 rounded-[12px] bg-accent-soft/60 px-3.5 py-2.5 text-[12.5px] leading-[1.5] text-ink-2">Đi từ trên xuống: <b className="text-ink">ý tưởng → thiết kế → xây dựng → tài nguyên → kiểm thử → phát hành</b>. Mỗi bước là những món anh đã cài hợp với việc này.</div>}
               {flat.length > 0 && <div className="px-2.5 pb-1 pt-2 text-[12.5px] text-ink-3">{browsing ? <>Chủ đề <b className="text-ink">{label.get(topic!)}</b> · {flat.length} món, dùng nhiều lên đầu</> : <><b className="text-ink">{strong.length} món hợp</b>{topic && <> trong chủ đề {label.get(topic)}</>}, xếp từ hợp nhất</>}</div>}
               {grouped.map(([id, g]) => (
                 <div key={id} className="mb-2">
-                  {id && <div className="sticky top-0 z-[1] flex items-center gap-2 bg-canvas/95 px-2.5 pb-1.5 pt-2.5 backdrop-blur">
-                    <span className="grid h-6 w-6 place-items-center rounded-[8px] bg-accent-soft text-accent">{g.icon}</span>
-                    <span className="text-[14px] font-semibold text-ink">{g.title}</span>
+                  {id && <div className="sticky top-0 z-[1] flex items-center gap-2.5 bg-canvas/95 px-2.5 pb-2 pt-3 backdrop-blur">
+                    <span className={`grid h-7 w-7 place-items-center rounded-[9px] ${by === 'stage' ? 'bg-accent text-white' : 'bg-[#f7efe2] text-[#8a5f2c]'}`}>{g.icon}</span>
+                    {by === 'bundle' && !pack
+                      ? <button onClick={() => setPack(id)} className="text-[15px] font-semibold text-ink hover:underline" title="Chỉ xem bộ này">{g.title}</button>
+                      : <span className="text-[15px] font-semibold text-ink">{g.title}</span>}
                     {g.sub && <span className="text-[11.5px] text-ink-3">{g.sub}</span>}
                     <span className="tnum ml-auto text-[12px] text-ink-3">{g.items.length}</span>
                   </div>}
