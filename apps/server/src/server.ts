@@ -245,6 +245,56 @@ app.post('/api/scan', (c) => {
   return c.json({ ok: true, n: cat.occurrences.length, diff: store.lastDiff() });
 });
 
+// ─────────────── CHAT: ô chat web ⇄ phiên Claude Code "atlas" (khuôn Mochi HQ) ───────────────
+// Server KHÔNG gọi vào CLI: mod trong phiên tự long-poll /bridge/poll lấy tin, báo ngược qua /bridge/event.
+// Cầu nối có mã khoá RIÊNG, bền qua các lần khởi động (mod đọc file một lần): ~/.claude-atlas/bridge-token.
+const BRIDGE_FILE = join(atlasHome(), 'bridge-token');
+const BRIDGE = existsSync(BRIDGE_FILE) ? readFileSync(BRIDGE_FILE, 'utf8').trim() : (() => { const t = randomBytes(16).toString('hex'); writeFileSync(BRIDGE_FILE, t, { mode: 0o600 }); return t; })();
+type ChatMsg = { n: number; role: 'me' | 'terminal' | 'claude' | 'sys'; text: string; at: string; id?: string; delivered?: boolean };
+const chat = { log: [] as ChatMsg[], queue: [] as Array<{ type: 'ask' | 'interrupt'; id?: string; text?: string }>, waiter: undefined as undefined | (() => void), lastPoll: 0, busy: false, n: 0 };
+const pushLog = (m: Omit<ChatMsg, 'n' | 'at'>) => { const x = { ...m, n: ++chat.n, at: new Date().toISOString() }; chat.log.push(x); if (chat.log.length > 400) chat.log.shift(); return x; };
+const wake = () => { const w = chat.waiter; chat.waiter = undefined; w?.(); };
+const bridgeOk = (c: { req: { header: (k: string) => string | undefined } }) => c.req.header('authorization') === `Bearer ${BRIDGE}`;
+
+app.post('/bridge/poll', async (c) => {
+  if (!bridgeOk(c)) return c.json({ error: 'bridge token sai' }, 401);
+  chat.lastPoll = Date.now();
+  if (!chat.queue.length) await new Promise<void>((res) => { chat.waiter = res; setTimeout(res, 25_000); });
+  chat.lastPoll = Date.now();
+  return c.json(chat.queue.shift() ?? { type: 'none' });
+});
+app.post('/bridge/event', async (c) => {
+  if (!bridgeOk(c)) return c.json({ error: 'bridge token sai' }, 401);
+  const e = await c.req.json<{ type: string; id?: string; text?: string }>();
+  if (e.type === 'busy') chat.busy = true;
+  else if (e.type === 'idle') chat.busy = false;
+  else if (e.type === 'reply') { chat.busy = false; pushLog({ role: 'claude', text: e.text ?? '' }); }
+  else if (e.type === 'user' && e.text) pushLog({ role: 'terminal', text: e.text });
+  else if (e.type === 'delivered') { const m = chat.log.find((x) => x.id === e.id); if (m) m.delivered = true; }
+  return c.json({ ok: true });
+});
+const connected = () => Date.now() - chat.lastPoll < 32_000;
+app.get('/api/chat', (c) => {
+  const since = Number(c.req.query('since') ?? 0);
+  return c.json({ items: chat.log.filter((m) => m.n > since), connected: connected(), busy: chat.busy, queued: chat.queue.filter((q) => q.type === 'ask').length });
+});
+app.post('/api/chat/send', async (c) => {
+  const { text } = await c.req.json<{ text: string }>();
+  if (!text?.trim()) return c.json({ error: 'trống' }, 400);
+  const id = randomBytes(6).toString('hex');
+  pushLog({ role: 'me', text: text.trim(), id });
+  chat.queue.push({ type: 'ask', id, text: text.trim() });
+  wake();
+  return c.json({ ok: true, id, connected: connected() });
+});
+app.post('/api/chat/stop', (c) => { chat.queue = chat.queue.filter((q) => q.type !== 'ask'); chat.queue.push({ type: 'interrupt' }); wake(); return c.json({ ok: true }); });
+app.post('/api/chat/start', async (c) => {
+  const script = join(dirname(fileURLToPath(import.meta.url)), '../../../bin/atlas-chat-session.sh');
+  const out = await new Promise<string>((res) => exec(`bash ${JSON.stringify(script)}`, { timeout: 180_000, env: { ...process.env, ATLAS_PORT: String(PORT) } }, (_e, so, se) => res((so || se || '').trim().split('\n').pop() ?? '')));
+  try { const j = JSON.parse(out); if (j.ok) pushLog({ role: 'sys', text: j.step === 'exists' ? 'Phiên Atlas đã mở sẵn.' : 'Đã mở phiên Atlas trong herdr — chờ vài giây cho nó nối.' }); return c.json(j); }
+  catch { return c.json({ ok: false, error: out || 'script không trả gì' }); }
+});
+
 // Giao diện: chèn token vào index.html (chỉ trang của chính Atlas đọc được).
 app.get('/', (c) => {
   const f = join(WEB, 'index.html');

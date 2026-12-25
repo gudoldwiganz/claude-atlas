@@ -30,6 +30,8 @@ export interface CatalogRes {
 export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off'; file?: string } | { type: 'atlas_hook'; enabled: boolean; command: string } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
 export interface PlanRes { id: string; ops: Op[]; warnings: string[]; cli: string[]; files: Array<{ file: string; diff: string[] }> }
 export interface JournalEntry { id: string; at: string; ops: Op[]; complete: boolean; undone: boolean }
+export interface ChatMsg { n: number; role: 'me' | 'terminal' | 'claude' | 'sys'; text: string; at: string; id?: string; delivered?: boolean }
+export interface ChatState { items: ChatMsg[]; connected: boolean; busy: boolean; queued: number }
 export interface Brief { id: string; kind: string; name: string; where: string }
 export interface Knowledge { summary: string; whenToUse: string[]; whenNotToUse: string[]; howToInvoke: string; invocation: string; relations: Array<{ name: string; type: string; note: string }>; limits: string[]; model: string; at: string }
 export interface Detail {
@@ -44,6 +46,10 @@ export const api = {
   find: (q: string, kind?: string, k?: number) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}${k ? `&k=${k}` : ''}`),
   enrich: (id: string) => call<Knowledge>(`/api/enrich/${id}`, { method: 'POST' }),
   scan: () => call<{ ok: boolean; n: number }>('/api/scan', { method: 'POST' }),
+  chat: (since: number) => call<ChatState>(`/api/chat?since=${since}`),
+  chatSend: (text: string) => call<{ ok: boolean; id: string; connected: boolean }>('/api/chat/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }),
+  chatStop: () => call<{ ok: boolean }>('/api/chat/stop', { method: 'POST' }),
+  chatStart: () => call<{ ok: boolean; step?: string; error?: string }>('/api/chat/start', { method: 'POST' }),
   plan: (ops: Op[]) => call<PlanRes>('/api/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops }) }),
   apply: (id: string) => call<{ journalId: string; written: string[]; cli: Array<{ cmd: string; ok: boolean; out: string }> }>(`/api/apply/${id}`, { method: 'POST' }),
   journal: () => call<JournalEntry[]>('/api/journal'),

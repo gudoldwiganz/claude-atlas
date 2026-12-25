@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, LayoutGrid, Library as LibraryIcon, Wand2, RefreshCw, Star, X, Copy, Check, ChevronRight, CornerDownLeft,
   Paintbrush, Presentation, Bug, Gamepad2, FileText, Telescope, ShieldCheck, ShieldAlert, AlertTriangle, EyeOff,
-  Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List,
+  Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List, MessageCircle, Send, Square,
 } from 'lucide-react';
-import { api, type CatalogRes, type Detail, type Item } from './api';
+import { api, type CatalogRes, type ChatMsg, type Detail, type Item } from './api';
 import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, splitRelevant, usedCount, where } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
@@ -12,7 +12,7 @@ import { ReviewDialog, History } from './Actions';
 import { SwipeDeck, CompareDialog, ProjectGroups, HookToggle, WorkflowPanel, GraphView } from './Extras';
 import type { Op } from './api';
 
-type View = 'overview' | 'library' | 'cleanup' | 'graph';
+type View = 'overview' | 'library' | 'cleanup' | 'graph' | 'chat';
 
 // Lối tắt theo việc — bấm là mở ⌘K với câu hỏi sẵn (tìm theo nghĩa, không phải danh mục cứng).
 const INTENTS = [
@@ -79,7 +79,7 @@ export default function App() {
           </div>
           <div className="mb-2 px-3 text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3">Menu</div>
           <nav className="space-y-1">
-            {([['overview', 'Tổng quan', LayoutGrid], ['library', 'Thư viện', LibraryIcon], ['cleanup', 'Dọn tủ', Wand2], ['graph', 'Quan hệ', Network]] as const).map(([v, label, I]) => (
+            {([['overview', 'Tổng quan', LayoutGrid], ['chat', 'Chat với Atlas', MessageCircle], ['library', 'Thư viện', LibraryIcon], ['cleanup', 'Dọn tủ', Wand2], ['graph', 'Quan hệ', Network]] as const).map(([v, label, I]) => (
               <NavItem key={v} active={view === v && !(v === 'library' && libKind !== 'all')} onClick={() => go(v, v === 'library' ? 'all' : undefined)} icon={<I size={18} />}>{label}</NavItem>
             ))}
           </nav>
@@ -107,6 +107,7 @@ export default function App() {
           {view === 'overview' && <Overview {...ctx} go={go} />}
           {view === 'library' && <Library {...ctx} kind={libKind} setKind={setLibKind} />}
           {view === 'cleanup' && <Cleanup {...ctx} />}
+          {view === 'chat' && <ChatView cat={cat} onOpen={setOpen} />}
           {view === 'graph' && <><PageHead eyebrow="Quan hệ" title="Bên trong mỗi plugin" sub="Mỗi plugin là một cái cây: tâm là plugin, vòng trong là từng loại, vòng ngoài là từng món. Đường đứt đỏ là hai món trùng nội dung hoặc che nhau." /><GraphView cat={cat} onOpen={setOpen} /></>}
         </main>
       </div>
@@ -884,6 +885,121 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
           <span>↑↓ chọn</span><span>↵ mở chi tiết</span><span>Esc đóng</span><span>Mẹo: gõ chữ ở bất cứ đâu là mở ô tìm</span><span className="ml-auto">Tìm theo nghĩa, chạy trên máy</span>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// ───────────────────────────── CHAT ─────────────────────────────
+// Ô chat ⇄ phiên Claude Code "atlas" (mod long-poll). Tên món trong câu trả lời ⇒ thẻ bấm được.
+function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => void }) {
+  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
+  const [st, setSt] = useState({ connected: false, busy: false, queued: 0 });
+  const [text, setText] = useState('');
+  const [starting, setStarting] = useState<string>();
+  const last = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    const tick = () => api.chat(last.current).then((r) => {
+      if (!live) return;
+      if (r.items.length) { last.current = r.items[r.items.length - 1].n; setMsgs((m) => [...m, ...r.items]); }
+      setSt({ connected: r.connected, busy: r.busy, queued: r.queued });
+    }).catch(() => {});
+    tick(); const t = setInterval(tick, 1000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' }); }, [msgs.length, st.busy]);
+  // Bảng tra tên gọi → món: /skill, @agent, mcp__x__*, và tên kho tham khảo (dài trước để khớp tham lam).
+  const index = useMemo(() => {
+    const m = new Map<string, Item>();
+    for (const i of cat.items) if (['skill', 'command', 'agent', 'mcp', 'plugin', 'reference'].includes(i.kind)) m.set(i.invocation.toLowerCase(), i);
+    const names = [...m.keys()].filter((k) => k.length >= 3).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return { m, re: names.length ? new RegExp(`(${names.join('|')})(?![\\w-])`, 'gi') : undefined };
+  }, [cat]);
+  const send = (t = text) => { if (!t.trim()) return; api.chatSend(t).catch(() => {}); setText(''); };
+  const start = () => { setStarting('Đang mở phiên Atlas trong herdr…'); api.chatStart().then((r) => setStarting(r.ok ? undefined : `Không mở được: ${r.error}`)).catch((e) => setStarting(String(e))); };
+  const SUGGEST = ['Anh muốn làm game 3D trên web, dùng những gì theo thứ tự?', 'Liệt kê các bộ Blender anh đã cài, mỗi bộ mạnh về gì?', 'Món nào cần trả phí? Có đường miễn phí thay thế không?', 'Xuất model từ Blender sang Unreal thì dùng gì?'];
+  return (
+    <div className="flex h-full flex-col">
+      <PageHead eyebrow="Chat với Atlas" title="Hỏi tủ đồ bằng lời thường"
+        sub={<>Tin anh gõ ở đây đi thẳng vào phiên Claude Code tên <b className="text-ink">atlas</b> (trong herdr). Nó tra tủ đồ rồi trả lời; tên món trong câu trả lời bấm được.</>}
+        right={<div className="flex items-center gap-2">
+          <span className={`inline-flex h-8 items-center gap-2 rounded-full px-3 text-[12.5px] ${st.connected ? 'bg-[#ecf1e6] text-[#4f6840]' : 'bg-[#f6e7e1] text-[#94493a]'}`}><span className={`h-2 w-2 rounded-full ${st.connected ? 'bg-[#6f8a5c]' : 'bg-[#b8664f]'}`} />{st.connected ? (st.busy ? 'Atlas đang nghĩ…' : 'Đã nối phiên atlas') : 'Chưa nối phiên atlas'}</span>
+          {!st.connected && <button onClick={start} className="h-8 rounded-full bg-accent px-3.5 text-[12.5px] font-medium text-white hover:bg-[#2a3449]">Mở phiên Atlas</button>}
+          {st.busy && <button onClick={() => api.chatStop()} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong px-3 text-[12.5px] hover:bg-hover"><Square size={12} />Dừng</button>}
+        </div>} />
+      {starting && <div className="mx-9 mb-2 rounded-[12px] bg-panel px-4 py-2.5 text-[13px] text-ink-2">{starting}</div>}
+      <div ref={box} className="scroll min-h-0 flex-1 overflow-y-auto px-9 pb-4">
+        {!msgs.length && (
+          <div className="mx-auto mt-6 max-w-[760px]">
+            <div className="pb-3 text-[13px] text-ink-3">Thử hỏi:</div>
+            <div className="grid gap-2.5 sm:grid-cols-2">{SUGGEST.map((s) => <button key={s} onClick={() => send(s)} className="lift rounded-[16px] border border-line bg-panel px-4 py-3.5 text-left text-[14px] text-ink-2 hover:border-line-strong hover:text-ink">{s}</button>)}</div>
+          </div>
+        )}
+        <div className="mx-auto max-w-[860px] space-y-4">
+          {msgs.map((m) => m.role === 'sys'
+            ? <div key={m.n} className="text-center text-[12.5px] text-ink-3">{m.text}</div>
+            : (
+              <div key={m.n} className={`flex ${m.role === 'claude' ? 'justify-start' : 'justify-end'}`}>
+                <div className={`max-w-[88%] rounded-[18px] px-4 py-3 text-[14px] leading-[1.6] ${m.role === 'claude' ? 'border border-line bg-canvas text-ink' : 'bg-accent text-white'}`}>
+                  {m.role === 'terminal' && <div className="mb-1 text-[11px] opacity-70">gõ ở terminal</div>}
+                  {m.role === 'claude' ? <Rich text={m.text} index={index} onOpen={onOpen} /> : <span className="whitespace-pre-wrap">{m.text}</span>}
+                  {m.role === 'me' && !m.delivered && <div className="mt-1 text-[11px] opacity-70">{st.connected ? 'đang gửi…' : 'chờ phiên atlas nối…'}</div>}
+                </div>
+              </div>
+            ))}
+          {st.busy && <div className="flex justify-start"><div className="rounded-[18px] border border-line bg-canvas px-4 py-3 text-[13px] text-ink-3"><RefreshCw size={13} className="mr-2 inline animate-spin" />Atlas đang tra tủ đồ…</div></div>}
+        </div>
+      </div>
+      <div className="border-t border-line px-9 py-4">
+        <div className="mx-auto flex max-w-[860px] items-end gap-2 rounded-[20px] border border-line-strong bg-canvas p-2 shadow-[0_10px_30px_-20px_rgba(60,45,30,.4)]">
+          <textarea value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
+            rows={Math.min(6, Math.max(1, text.split('\n').length))} placeholder="Hỏi gì cũng được: anh muốn làm gì, có món nào cho việc X, bộ Y có gì…" className="max-h-40 flex-1 resize-none bg-transparent px-2 py-2 text-[14.5px] outline-none placeholder:text-ink-3" />
+          <button onClick={() => send()} disabled={!text.trim()} aria-label="Gửi" className="grid h-10 w-10 place-items-center rounded-full bg-accent text-white disabled:opacity-40"><Send size={16} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Markdown tối giản an toàn (không chèn HTML): tiêu đề, gạch đầu dòng, **đậm**, `code`, và tên món ⇒ thẻ bấm được. */
+function Rich({ text, index, onOpen }: { text: string; index: { m: Map<string, Item>; re?: RegExp }; onOpen: (id: string) => void }) {
+  const inline = (s: string, key: string) => {
+    const out: React.ReactNode[] = [];
+    s.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g).forEach((part, k) => {
+      if (/^\*\*[^*]+\*\*$/.test(part)) { out.push(<b key={`${key}b${k}`}>{linkify(part.slice(2, -2), `${key}b${k}`)}</b>); return; }
+      if (/^\*[^*\s][^*]*\*$/.test(part)) { out.push(<i key={`${key}i${k}`} className="text-ink-3">{linkify(part.slice(1, -1), `${key}i${k}`)}</i>); return; }
+      if (/^`[^`]+`$/.test(part)) { const it = index.m.get(part.slice(1, -1).toLowerCase()); out.push(it ? chip(it, `${key}c${k}`) : <code key={`${key}c${k}`} className="rounded bg-panel px-1 font-mono text-[12.5px]">{part.slice(1, -1)}</code>); return; }
+      out.push(...linkify(part, `${key}t${k}`));
+    });
+    return out;
+  };
+  const chip = (it: Item, key: string) => (
+    <button key={key} onClick={() => onOpen(it.id)} title={it.vi || it.description} className="mx-0.5 inline-flex translate-y-[1px] items-center gap-1 rounded-[8px] border border-line bg-panel px-1.5 py-px align-baseline font-mono text-[12.5px] text-accent hover:border-accent">
+      <KindIcon kind={it.kind} size={11} />{it.invocation}{it.paid ? ' 💰' : ''}
+    </button>
+  );
+  const linkify = (s: string, key: string): React.ReactNode[] => {
+    if (!index.re) return [s];
+    const out: React.ReactNode[] = []; let at = 0; let k = 0;
+    for (const m of s.matchAll(index.re)) {
+      const it = index.m.get(m[0].toLowerCase()); if (!it || m.index === undefined) continue;
+      if (m.index > at) out.push(s.slice(at, m.index));
+      out.push(chip(it, `${key}-${k++}`)); at = m.index + m[0].length;
+    }
+    if (at < s.length) out.push(s.slice(at));
+    return out;
+  };
+  return (
+    <div className="space-y-1.5">
+      {text.split('\n').map((ln, i) => {
+        const h = ln.match(/^(#{1,4})\s+(.*)/); const li = ln.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
+        if (h) return <div key={i} className="pt-1.5 text-[15px] font-semibold">{inline(h[2], `h${i}`)}</div>;
+        if (li) return <div key={i} className="flex gap-2 pl-1"><span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-ink-3" /><span>{inline(li[1], `l${i}`)}</span></div>;
+        if (!ln.trim()) return <div key={i} className="h-1" />;
+        return <div key={i}>{inline(ln, `p${i}`)}</div>;
+      })}
     </div>
   );
 }

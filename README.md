@@ -535,3 +535,15 @@ Danh sách đầy đủ ở [`docs/RESEARCH-NOTES.md`](docs/RESEARCH-NOTES.md).
 ## Giấy phép
 
 MIT
+
+## 💬 Chat với Atlas (thêm 25/12/2026)
+
+Trang **Chat với Atlas** nói chuyện với một phiên Claude Code tên `atlas` chạy trong herdr / app Herdr — cùng khuôn Mochi HQ: mod trong phiên (`mod/`) tự long-poll `/bridge/poll` lấy tin anh gõ, báo câu trả lời cuối lượt về `/bridge/event`. Server không bao giờ gọi vào CLI. Không gọi API riêng: dùng chính gói Claude đang có.
+
+- Bấm **Mở phiên Atlas** (hoặc `bash bin/atlas-chat-session.sh`) để mở phiên; mã khoá cầu nối nằm ở `~/.claude-atlas/bridge-token`.
+- Phiên chỉ được chạy `bin/atlas-ask.py` (tra qua server, thấy cả Kho tham khảo) và đọc file — không `--dangerously-skip-permissions`. Vai trò ở `mod/atlas-guide.md`.
+- Tên món trong câu trả lời tự thành thẻ bấm được.
+
+## 📚 Kho tham khảo
+
+`~/.claude-atlas/references.json`: engine, thư viện, addon Blender, món trả phí/không cài — những thứ không phải đồ của Claude nhưng cần biết là có. Ghép vào catalog trong bộ nhớ, tìm và gom nhóm như mọi món. `paidParts` gắn 💰 cho skill đã cài có phần gọi dịch vụ trả phí.
