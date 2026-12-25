@@ -159,7 +159,7 @@ switch (cmd) {
   atlas eval [--all] [--file …]        chấm cách tìm trên bộ đề (--all: so cả 3 cách)
   atlas serve [--no-open]              mở giao diện web ở http://127.0.0.1:4747 (chỉ trên máy)
   atlas export [--json] [--out file]   xuất cả tủ đồ ra Markdown (hoặc JSON) — kèm tóm tắt AI nếu có
-  atlas enrich [--limit 20] [--used]   nhờ AI (claude -p haiku) tóm tắt từng món bằng tiếng Việt
+  atlas enrich [--limit 20] [--used]   (đã bỏ claude -p) — tóm tắt qua web: nút "Hiểu nhanh" nhờ phiên Claude trong herdr
   thêm --json vào mọi lệnh để lấy dữ liệu máy đọc`);
 }
 

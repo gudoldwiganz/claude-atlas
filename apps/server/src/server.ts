@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, existsSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, renameSync, lstatSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
@@ -14,7 +14,8 @@ import { Store, atlasHome } from '@atlas/store';
 import { Searcher, embeddingsAvailable, queryVector } from '@atlas/search';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { KnowledgeStore, securityScan, describeLint, recommendWorkflow } from '@atlas/intel';
+import { KnowledgeStore, securityScan, describeLint, recommendWorkflow, setAsker } from '@atlas/intel';
+import { createConnection } from 'node:net';
 import { plan as makePlan, apply as applyPlan, undo as undoJournal, journal as readJournal, type Op, type Plan } from '@atlas/actions';
 
 const PORT = Number(process.env.ATLAS_PORT ?? 4747);
@@ -255,12 +256,17 @@ const BRIDGE = existsSync(BRIDGE_FILE) ? readFileSync(BRIDGE_FILE, 'utf8').trim(
 const SERVER_SESSION = randomBytes(8).toString('hex');
 writeFileSync(join(atlasHome(), 'server.json'), JSON.stringify({ port: PORT, serverSession: SERVER_SESSION, pid: process.pid }), { mode: 0o600 });
 type ChatStatus = 'waiting' | 'lent' | 'delivered' | 'held';
+type HerdrPlace = { pane: string; workspace?: string; tab?: string; socket?: string };
+type SessionRec = { lastPoll: number; polling: number; busy: boolean; cwd?: string; place?: HerdrPlace; startedAt: number };
+type TaskRec = { id: string; text: string; to?: string; status: ChatStatus; lentAt?: number; at: number };
+const TARGET_FILE = join(atlasHome(), 'chat-target.json');
+const chosenSession = () => { try { return JSON.parse(readFileSync(TARGET_FILE, 'utf8')).session as string; } catch { return undefined; } };
 type ChatMsg = { n: number; role: 'me' | 'terminal' | 'claude' | 'sys'; text: string; at: string; id?: string; to?: string; status?: ChatStatus; lentAt?: number; heldReason?: string };
 const CHAT_FILE = join(atlasHome(), 'chat.json');
 const chat = (() => {
   let log: ChatMsg[] = [];
   try { if (existsSync(CHAT_FILE)) log = JSON.parse(readFileSync(CHAT_FILE, 'utf8')).log ?? []; } catch { /* hỏng thì bắt đầu lại */ }
-  return { log, n: log.reduce((m, x) => Math.max(m, x.n), 0), rev: 0, sessions: new Map<string, { lastPoll: number; polling: number; busy: boolean }>(), waiters: new Set<() => void>(), commands: new Map<string, Array<{ type: 'interrupt' | 'unhold' }>>() };
+  return { log, n: log.reduce((m, x) => Math.max(m, x.n), 0), rev: 0, sessions: new Map<string, SessionRec>(), tasks: [] as TaskRec[], taskWait: new Map<string, { resolve: (t: string) => void; reject: (e: Error) => void }>(), waiters: new Set<() => void>(), commands: new Map<string, Array<{ type: 'interrupt' | 'unhold' }>>() };
 })();
 const saveChat = () => { chat.rev++; try { writeFileSync(CHAT_FILE + '.tmp', JSON.stringify({ log: chat.log.slice(-400) }), { mode: 0o600 }); renameSync(CHAT_FILE + '.tmp', CHAT_FILE); } catch { /* đĩa lỗi: vẫn chạy trong bộ nhớ */ } };
 const pushLog = (m: Omit<ChatMsg, 'n' | 'at'>) => { const x = { ...m, n: ++chat.n, at: new Date().toISOString() }; chat.log.push(x); if (chat.log.length > 400) chat.log.shift(); saveChat(); return x; };
@@ -268,8 +274,25 @@ const wakeAll = () => { const w = [...chat.waiters]; chat.waiters.clear(); w.for
 const isLive = (sid: string) => { const x = chat.sessions.get(sid); return !!x && (x.polling > 0 || Date.now() - x.lastPoll < 30_000); };
 const launchedSession = () => { try { return JSON.parse(readFileSync(join(atlasHome(), 'chat-session.json'), 'utf8')).session as string; } catch { return undefined; } };
 /** Phiên nhận tin mới: phiên đang sống hỏi gần nhất; không có thì phiên Atlas đã mở; không nữa thì để trống (phiên đầu tiên hỏi sẽ nhận). */
-const targetSession = () => [...chat.sessions.entries()].filter(([sid]) => isLive(sid)).sort((a, b) => b[1].lastPoll - a[1].lastPoll)[0]?.[0] ?? launchedSession();
+const recentLive = () => [...chat.sessions.entries()].filter(([sid]) => isLive(sid)).sort((a, b) => b[1].startedAt - a[1].startedAt)[0]?.[0];
+/** Phiên ô chat nói chuyện: phiên anh CHỌN trên web (kể cả phiên đang làm việc với anh) → phiên Atlas đã mở → phiên sống mới nhất. */
+const targetSession = () => { const c = chosenSession(); if (c && isLive(c)) return c; const l = launchedSession(); if (l && isLive(l)) return l; return c ?? l ?? recentLive(); };
+/** Việc nền (tóm tắt, gợi ý quy trình) ưu tiên phiên Atlas riêng, để không chen vào cuộc trò chuyện đang dở. */
+const taskSession = () => { const l = launchedSession(); return l && isLive(l) ? l : targetSession(); };
+/** Hỏi herdr qua socket đúng kiểu plannotator (pane.get, 3 s, chỉ socket của user này). */
+const require_lstat = (p: string) => lstatSync(p);
+const herdrPane = (pl: HerdrPlace): Promise<Record<string, unknown> | null> => new Promise((res) => {
+  const path = pl.socket ?? join(homedir(), '.config', 'herdr', 'herdr.sock');
+  try { const st = require_lstat(path); if (!st || st.uid !== process.getuid?.()) return res(null); } catch { return res(null); }
+  let buf = ''; let done = false; const end = (v: Record<string, unknown> | null) => { if (done) return; done = true; clearTimeout(t); sock.destroy(); res(v); };
+  const t = setTimeout(() => end(null), 3000);
+  const sock = createConnection({ path });
+  sock.on('connect', () => sock.write(JSON.stringify({ id: 'claude-atlas', method: 'pane.get', params: { pane_id: pl.pane } }) + '\n'));
+  sock.on('data', (d) => { buf += d.toString('utf8'); const i = buf.indexOf('\n'); if (i < 0) return; try { end(((JSON.parse(buf.slice(0, i)) as { result?: { pane?: Record<string, unknown> } }).result?.pane) ?? null); } catch { end(null); } });
+  sock.on('error', () => end(null)); sock.on('close', () => end(null));
+});
 /** Tin chờ của phiên `sid`: đang chờ · đang giữ (mod tự quyết khi nào đưa) · trao rồi mà 60 s chưa báo. */
+const pendingTasks = (sid: string) => chat.tasks.filter((t) => t.to === sid && (t.status === 'waiting' || (t.status === 'lent' && Date.now() - (t.lentAt ?? 0) > 120_000)));
 const pendingFor = (sid: string) => chat.log.filter((m) => m.role === 'me' && (m.to === sid || !m.to) && (m.status === 'waiting' || m.status === 'held' || (m.status === 'lent' && Date.now() - (m.lentAt ?? 0) > 60_000)));
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const bridgeGuard = (c: { req: { header: (k: string) => string | undefined } }): { code: number; error: string } | null => {
@@ -286,31 +309,44 @@ const bridgeGuard = (c: { req: { header: (k: string) => string | undefined } }):
 app.get('/bridge/health', (c) => { const g = bridgeGuard(c); return g ? c.json({ error: g.error }, g.code as 401) : c.json({ serverSession: SERVER_SESSION, app: 'claude-atlas' }); });
 app.post('/bridge/poll', async (c) => {
   const g = bridgeGuard(c); if (g) return c.json({ error: g.error }, g.code as 401);
-  const body = await c.req.json<{ session?: string; busy?: boolean; waitMs?: number }>().catch(() => ({} as { session?: string; busy?: boolean; waitMs?: number }));
+  type PollBody = { session?: string; busy?: boolean; waitMs?: number; cwd?: string; place?: HerdrPlace };
+  const body = await c.req.json<PollBody>().catch(() => ({} as PollBody));
   const sid = String(body.session ?? '');
   if (!/^[A-Za-z0-9-]{8,80}$/.test(sid)) return c.json({ error: 'session_invalid' }, 422);
-  const st = chat.sessions.get(sid) ?? { lastPoll: 0, polling: 0, busy: false };
-  st.lastPoll = Date.now(); st.polling++; if (typeof body.busy === 'boolean') st.busy = body.busy; chat.sessions.set(sid, st);
+  const st = chat.sessions.get(sid) ?? { lastPoll: 0, polling: 0, busy: false, startedAt: Date.now() };
+  st.lastPoll = Date.now(); st.polling++; if (typeof body.busy === 'boolean') st.busy = body.busy;
+  if (typeof body.cwd === 'string') st.cwd = body.cwd.slice(0, 400);
+  if (body.place && typeof body.place.pane === 'string' && /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}$/.test(body.place.pane)) st.place = { pane: body.place.pane, workspace: body.place.workspace, tab: body.place.tab, socket: body.place.socket };
+  chat.sessions.set(sid, st);
   try {
-    const take = () => pendingFor(sid);
-    if (!take().length && !(chat.commands.get(sid)?.length)) {
+    const linked = () => targetSession() === sid;
+    const take = () => (linked() ? pendingFor(sid) : []);
+    if (!take().length && !pendingTasks(sid).length && !(chat.commands.get(sid)?.length)) {
       await new Promise<void>((res) => { const done = () => { chat.waiters.delete(done); res(); }; chat.waiters.add(done); setTimeout(done, Math.min(Math.max(Number(body.waitMs) || 20_000, 1_000), 25_000)); });
     }
     const items = take();
     for (const m of items) { if (m.status !== 'held') { m.status = 'lent'; m.lentAt = Date.now(); } m.to = sid; }
     if (items.length) saveChat();
+    const tasks = pendingTasks(sid); for (const t of tasks) { t.status = 'lent'; t.lentAt = Date.now(); }
     const cmds = chat.commands.get(sid) ?? []; chat.commands.delete(sid);
-    return c.json({ commands: [...cmds, ...items.map((m) => ({ type: 'ask', id: m.id, text: m.text, held: m.status === 'held' }))] });
+    return c.json({ linked: linked(), commands: [...cmds, ...items.map((m) => ({ type: 'ask', id: m.id, text: m.text, held: m.status === 'held' })), ...tasks.map((t) => ({ type: 'task', id: t.id, text: t.text }))] });
   } finally { st.polling--; st.lastPoll = Date.now(); }
 });
 app.post('/bridge/event', async (c) => {
   const g = bridgeGuard(c); if (g) return c.json({ error: g.error }, g.code as 401);
-  const e = await c.req.json<{ session?: string; type: string; id?: string; text?: string; reason?: string; busy?: boolean }>();
+  const e = await c.req.json<{ session?: string; type: string; id?: string; text?: string; reason?: string; busy?: boolean; task?: string }>();
   const sid = String(e.session ?? '');
   const st = chat.sessions.get(sid);
   if (e.type === 'state' && st) { st.busy = !!e.busy; chat.rev++; }
-  else if (e.type === 'reply') { if (st) st.busy = false; pushLog({ role: 'claude', text: e.text ?? '' }); }
-  else if (e.type === 'user' && e.text) pushLog({ role: 'terminal', text: e.text });
+  else if (e.type === 'reply' && e.task) {
+    if (st) st.busy = false;
+    const t = chat.tasks.find((x) => x.id === e.task); if (t) t.status = 'delivered';
+    chat.taskWait.get(e.task)?.resolve(e.text ?? ''); chat.taskWait.delete(e.task);
+    chat.tasks = chat.tasks.filter((x) => x.status !== 'delivered' || Date.now() - x.at < 600_000);
+  }
+  else if (e.type === 'task-dropped' && e.task) { const t = chat.tasks.find((x) => x.id === e.task); if (t) t.status = 'waiting'; }
+  else if (e.type === 'reply') { if (st) st.busy = false; if (targetSession() === sid) pushLog({ role: 'claude', text: e.text ?? '' }); }
+  else if (e.type === 'user' && e.text && targetSession() === sid) pushLog({ role: 'terminal', text: e.text });
   else if (e.type === 'delivered' || e.type === 'dropped') {
     const m = chat.log.find((x) => x.id === e.id && x.role === 'me');
     if (!m) return c.json({ error: 'unknown_id' }, 404);
@@ -327,6 +363,54 @@ app.get('/api/chat', (c) => {
   const t = targetSession();
   return c.json({ items: chat.log.filter((m) => m.n > since), all: since === 0, statuses: chat.log.filter((m) => m.role === 'me').slice(-60).map((m) => ({ n: m.n, status: m.status, heldReason: m.heldReason })), connected: anyLive(), busy: anyBusy(), session: t && isLive(t) ? t : null });
 });
+app.get('/api/chat/sessions', async (c) => {
+  const t = targetSession(); const launched = launchedSession();
+  const live = [...chat.sessions.entries()].filter(([sid]) => isLive(sid));
+  const out = await Promise.all(live.map(async ([sid, x]) => {
+    const pane = x.place ? await herdrPane(x.place) : null;
+    return { session: sid, cwd: x.cwd, busy: x.busy, pane: x.place?.pane, workspace: x.place?.workspace, title: (pane?.terminal_title_stripped as string | undefined) ?? undefined,
+      status: (pane?.agent_status as string | undefined) ?? (x.busy ? 'working' : 'idle'), focused: pane?.focused === true, atlas: sid === launched, target: sid === t };
+  }));
+  return c.json({ sessions: out.sort((a, b) => Number(b.target) - Number(a.target) || Number(b.atlas) - Number(a.atlas)), target: t ?? null });
+});
+app.post('/api/chat/target', async (c) => {
+  const { session } = await c.req.json<{ session: string }>();
+  if (!chat.sessions.has(session)) return c.json({ error: 'không thấy phiên' }, 404);
+  writeFileSync(TARGET_FILE, JSON.stringify({ session, at: Date.now() }), { mode: 0o600 });
+  for (const m of chat.log) if (m.role === 'me' && (m.status === 'waiting' || m.status === 'held')) m.to = session;
+  saveChat(); pushLog({ role: 'sys', text: 'Đã nối ô chat với phiên khác.' }); wakeAll();
+  return c.json({ ok: true });
+});
+// Việc cần AI của Atlas (tóm tắt, gợi ý quy trình): NHỜ phiên Claude trong herdr, không claude -p.
+setAsker((prompt, timeoutMs) => new Promise<string>((resolve, reject) => {
+  const to = taskSession();
+  if (!to || !isLive(to)) return reject(new Error('Chưa có phiên Claude nào nối với Atlas. Bấm "Mở phiên Atlas" trong trang Chat.'));
+  const id = 't' + randomBytes(6).toString('hex');
+  chat.tasks.push({ id, text: prompt, to, status: 'waiting', at: Date.now() });
+  const timer = setTimeout(() => { chat.taskWait.delete(id); reject(new Error('Phiên Claude chưa trả lời kịp (hết giờ).')); }, timeoutMs);
+  chat.taskWait.set(id, { resolve: (t) => { clearTimeout(timer); resolve(t); }, reject });
+  wakeAll();
+}));
+// Tóm tắt tiếng Việt HÀNG LOẠT cho món chưa có — nhờ phiên Claude trong herdr, từng món một (không claude -p).
+const bulk = { running: false, done: 0, failed: 0, total: 0, current: '' as string, error: '' as string };
+const missingVi = () => cat.occurrences.filter((o) => ['skill', 'command', 'agent', 'mcp'].includes(o.kind) && !knowledge.get(o));
+app.get('/api/enrich-missing', (c) => c.json({ ...bulk, missing: missingVi().length }));
+app.post('/api/enrich-missing', (c) => {
+  if (bulk.running) return c.json(bulk);
+  const list = missingVi();
+  Object.assign(bulk, { running: true, done: 0, failed: 0, total: list.length, current: '', error: '' });
+  void (async () => {
+    for (const o of list) {
+      if (!bulk.running) break;
+      bulk.current = o.invocation ?? o.name;
+      try { await knowledge.enrich(o, cat); bulk.done++; } catch (e) { bulk.failed++; bulk.error = (e as Error).message; if (/Chưa có phiên|Chưa nối/.test(bulk.error)) break; }
+    }
+    bulk.running = false; bulk.current = '';
+    searcher = buildSearcher(); // nhúng lại bản tóm tắt mới để tìm bằng tiếng Việt trúng hơn
+  })();
+  return c.json(bulk);
+});
+app.delete('/api/enrich-missing', (c) => { bulk.running = false; return c.json(bulk); });
 app.post('/api/chat/send', async (c) => {
   const { text } = await c.req.json<{ text: string }>();
   if (!text?.trim()) return c.json({ error: 'trống' }, 400);

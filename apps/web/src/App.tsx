@@ -4,7 +4,7 @@ import {
   Paintbrush, Presentation, Bug, Gamepad2, FileText, Telescope, ShieldCheck, ShieldAlert, AlertTriangle, EyeOff,
   Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List, MessageCircle, Send, Square,
 } from 'lucide-react';
-import { api, type CatalogRes, type ChatMsg, type Detail, type Item } from './api';
+import { api, type CatalogRes, type ChatMsg, type ChatSession, type Detail, type Item } from './api';
 import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, splitRelevant, usedCount, where } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
@@ -897,7 +897,9 @@ function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => vo
   const [st, setSt] = useState({ connected: false, busy: false });
   const [text, setText] = useState('');
   const [starting, setStarting] = useState<string>();
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
   const last = useRef(0);
+  useEffect(() => { const f = () => api.chatSessions().then((r) => setSessions(r.sessions)).catch(() => {}); f(); const t = setInterval(f, 3000); return () => clearInterval(t); }, []);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
@@ -933,6 +935,27 @@ function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => vo
           {st.busy && <button onClick={() => api.chatStop()} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong px-3 text-[12.5px] hover:bg-hover"><Square size={12} />Dừng</button>}
         </div>} />
       {starting && <div className="mx-9 mb-2 rounded-[12px] bg-panel px-4 py-2.5 text-[13px] text-ink-2">{starting}</div>}
+      <EnrichBar />
+      {sessions.length > 0 && (
+        <div className="scroll mx-9 mb-3 flex gap-2 overflow-x-auto pb-1">
+          <span className="shrink-0 self-center text-[12.5px] font-medium text-ink-3">Nói chuyện với:</span>
+          {sessions.map((x) => {
+            const name = x.title?.replace(/^[^\p{L}\p{N}]+/u, '').trim() || (x.cwd ?? '').split('/').pop() || x.session.slice(0, 8);
+            const dot = x.status === 'working' ? '#c39a4f' : x.status === 'blocked' ? '#b8664f' : '#6f8a5c';
+            return (
+              <button key={x.session} onClick={() => !x.target && api.chatTarget(x.session).then(() => api.chatSessions().then((r) => setSessions(r.sessions)))}
+                title={`${x.cwd ?? ''}${x.pane ? ` · herdr ${x.pane}` : ''} · phiên ${x.session}`}
+                className={`flex shrink-0 items-center gap-2 rounded-[14px] border px-3 py-2 text-left transition-colors ${x.target ? 'border-accent bg-accent text-white' : 'border-line bg-panel text-ink-2 hover:border-line-strong hover:text-ink'}`}>
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
+                <span>
+                  <span className="block max-w-[220px] truncate text-[13px] font-medium">{x.atlas ? '🧭 ' : ''}{name}</span>
+                  <span className={`block text-[11px] ${x.target ? 'text-white/75' : 'text-ink-3'}`}>{x.pane ? `herdr ${x.pane}` : 'ngoài herdr'} · {x.status === 'working' ? 'đang làm' : x.status === 'blocked' ? 'chờ anh' : 'rảnh'}{x.focused ? ' · đang mở' : ''}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div ref={box} className="scroll min-h-0 flex-1 overflow-y-auto px-9 pb-4">
         {!msgs.length && (
           <div className="mx-auto mt-6 max-w-[760px]">
@@ -962,6 +985,21 @@ function ChatView({ cat, onOpen }: { cat: CatalogRes; onOpen: (id: string) => vo
           <button onClick={() => send()} disabled={!text.trim()} aria-label="Gửi" className="grid h-10 w-10 place-items-center rounded-full bg-accent text-white disabled:opacity-40"><Send size={16} /></button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Nút tóm tắt tiếng Việt hàng loạt — nhờ phiên Atlas trong herdr, có tiến độ. */
+function EnrichBar() {
+  const [b, setB] = useState<{ running: boolean; done: number; failed: number; total: number; current: string; error: string; missing?: number }>();
+  useEffect(() => { const f = () => api.enrichMissing().then(setB).catch(() => {}); f(); const t = setInterval(f, 3000); return () => clearInterval(t); }, []);
+  if (!b || (!b.running && !b.missing)) return null;
+  return (
+    <div className="mx-9 mb-3 flex items-center gap-3 rounded-[14px] border border-[#e3d3bb] bg-[#fbf6ee] px-4 py-2.5 text-[13px] text-[#6b4c26]">
+      {b.running
+        ? <><RefreshCw size={14} className="animate-spin" /><span>Phiên Atlas đang tóm tắt tiếng Việt: <b>{b.done}/{b.total}</b>{b.failed ? ` · lỗi ${b.failed}` : ''} · {b.current}</span></>
+        : <><span><b>{b.missing}</b> món chưa có tóm tắt tiếng Việt, nên tìm bằng tiếng Việt dễ trượt.{b.error ? ` Lần trước dừng: ${b.error}` : ''}</span>
+            <button onClick={() => api.enrichMissingStart().then(() => api.enrichMissing().then(setB))} className="ml-auto shrink-0 rounded-full bg-[#b07a3a] px-3.5 py-1.5 text-[12.5px] font-medium text-white">Nhờ phiên Atlas tóm tắt</button></>}
     </div>
   );
 }

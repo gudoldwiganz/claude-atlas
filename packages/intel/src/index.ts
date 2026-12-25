@@ -1,5 +1,4 @@
-// Hiểu từng món: tóm tắt AI (claude -p, gói Claude của anh), quan hệ chỉ chọn trong ứng viên, quét an ninh, chẩn đoán mô tả.
-import { spawn } from 'node:child_process';
+// Hiểu từng món: tóm tắt AI (nhờ phiên Claude trong herdr qua cầu nối, KHÔNG claude -p), quan hệ chỉ chọn trong ứng viên, quét an ninh, chẩn đoán mô tả.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Catalog, Occurrence } from '@atlas/core';
@@ -78,16 +77,14 @@ ${o.description ?? ''} ${o.whenToUse ?? ''}
 ${body.slice(0, 12000)}`;
 }
 
-function runClaude(p: string, model: string, timeoutMs = 120000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('claude', ['-p', '--model', model, '--tools', '', '--no-session-persistence'], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let out = '', err = '';
-    const t = setTimeout(() => { child.kill('SIGTERM'); reject(new Error('hết giờ')); }, timeoutMs);
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('close', (code) => { clearTimeout(t); code === 0 ? resolve(out) : reject(new Error(err.slice(-300) || `claude thoát ${code}`)); });
-    child.stdin.end(p);
-  });
+/** KHÔNG còn `claude -p` (anh chốt 25/12). Việc cần AI được NHỜ phiên Claude Code đang chạy trong herdr qua cầu nối chat
+ *  của server Atlas (khuôn plannotator: mod của phiên đó long-poll lấy việc, trả lời cuối lượt quay về làm kết quả). */
+type Asker = (prompt: string, timeoutMs: number) => Promise<string>;
+let asker: Asker | undefined;
+export function setAsker(fn: Asker) { asker = fn; }
+function runClaude(p: string, _model: string, timeoutMs = 300000): Promise<string> {
+  if (!asker) return Promise.reject(new Error('Chưa nối phiên Claude nào: mở Atlas trên web và bấm "Mở phiên Atlas".'));
+  return asker(p, timeoutMs);
 }
 
 export class KnowledgeStore {

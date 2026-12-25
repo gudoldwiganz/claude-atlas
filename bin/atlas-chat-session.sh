@@ -13,7 +13,7 @@ existing=$(term_agent_exists "$AGENT")
 # Như plannotator: phiên mở với --session-id do mình chọn, tin nhắn KHÔNG BAO GIỜ nằm trên dòng lệnh (đi qua poll của mod).
 SID=$(uuidgen | tr 'A-Z' 'a-z')
 python3 -c 'import json,os,sys,time;p=os.path.expanduser("~/.claude-atlas/chat-session.json");json.dump({"session":sys.argv[1],"at":time.time()},open(p,"w"))' "$SID"
-ref=$(term_start_agent "$AGENT" "$ROOT" --session-id "$SID" --plugin-dir "$ROOT/mod" --append-system-prompt-file "$ROOT/mod/atlas-guide.md" --allowedTools "Bash(bin/atlas-ask.py *),Read,Grep,Glob" 2>/tmp/atlas-session.$$) \
+ref=$(term_start_agent "$AGENT" "$ROOT" --session-id "$SID" --append-system-prompt-file "$ROOT/mod/atlas-guide.md" --allowedTools "Bash(bin/atlas-ask.py *),Read,Grep,Glob" 2>/tmp/atlas-session.$$) \
   || json_err start "$(cat /tmp/atlas-session.$$)"
 rm -f /tmp/atlas-session.$$
 echo "{\"ok\":true,\"step\":\"started\",\"backend\":\"$backend\",\"ref\":\"$ref\",\"session\":\"$SID\"}"

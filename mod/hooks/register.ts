@@ -30,6 +30,11 @@ const st = {
   idleTicks: 0,
   runningTurn: undefined as string | undefined,
   silenceUntil: 0,
+  linked: false, // anh đã chọn phiên này trên web ⇒ mới gửi lời trao đổi lên (phiên khác chỉ điểm danh)
+  tasks: [] as Ask[], // việc nền Atlas nhờ (thay claude -p)
+  currentTask: undefined as string | undefined,
+  place: undefined as Record<string, string> | undefined,
+  cwd: '',
 }
 
 async function conn($: Engine) {
@@ -60,14 +65,16 @@ const busy = () => st.runningTurn !== undefined
 async function poll($: Engine) {
   st.polling = true
   try {
-    const r = await call($, '/bridge/poll', { busy: busy(), waitMs: POLL_WAIT_MS }, 30_000)
+    const r = await call($, '/bridge/poll', { busy: busy(), waitMs: POLL_WAIT_MS, cwd: st.cwd, place: st.place }, 30_000)
     if (!r.ok) throw new Error(`poll ${r.status}`)
     st.retryMs = RETRY.first
-    const { commands } = JSON.parse(r.text) as { commands: Array<{ type: string; id?: string; text?: string; held?: boolean }> }
+    const { commands, linked } = JSON.parse(r.text) as { linked?: boolean; commands: Array<{ type: string; id?: string; text?: string; held?: boolean }> }
+    st.linked = linked === true
     for (const c of commands ?? []) {
       if (c.type === 'interrupt') await interrupt($)
       else if (c.type === 'unhold') st.held = false
       else if (c.type === 'ask' && c.id && c.text && !st.delivered.has(c.id)) st.pending.set(c.id, { id: c.id, text: c.text })
+      else if (c.type === 'task' && c.id && c.text && !st.tasks.some((t) => t.id === c.id) && st.currentTask !== c.id) st.tasks.push({ id: c.id, text: c.text })
     }
     startDelivery($)
   } catch {
@@ -79,7 +86,15 @@ async function poll($: Engine) {
 }
 
 function startDelivery($: Engine) {
-  if (st.delivering || st.held || st.pending.size === 0 || busy() || st.idleTicks < 2) return
+  if (st.delivering || busy() || st.idleTicks < 2) return
+  if (st.pending.size === 0 || st.held) {
+    // Không có lời anh chờ: làm việc nền (mỗi việc một lượt riêng; câu trả lời cuối lượt là kết quả).
+    const t = st.tasks[0]
+    if (!t) return
+    st.delivering = true
+    void runTask($, t).finally(() => { st.delivering = false })
+    return
+  }
   st.delivering = true
   void deliver($).finally(() => { st.delivering = false })
 }
@@ -104,6 +119,15 @@ async function deliver($: Engine) {
   for (const g of group) { st.pending.delete(g.id); st.delivered.add(g.id); st.unacked.add(g.id) }
 }
 
+async function runTask($: Engine, t: Ask) {
+  st.currentTask = t.id
+  let res: { drop?: string } | undefined
+  try { res = (await $.prompt.submit({ text: `[Atlas · việc nền] Atlas (tủ đồ Claude Code) nhờ một việc. Làm đúng yêu cầu, chỉ trả kết quả, không dùng công cụ nào.\n\n${t.text}` })) as { drop?: string } }
+  catch (e) { res = { drop: e instanceof Error ? e.message : String(e) } }
+  st.tasks = st.tasks.filter((x) => x.id !== t.id)
+  if (res?.drop) { st.currentTask = undefined; await report($, { type: 'task-dropped', task: t.id }) }
+}
+
 async function flushAcks($: Engine) {
   for (const id of [...st.unacked]) if (await report($, { type: 'delivered', id })) st.unacked.delete(id)
   for (const [id, reason] of [...st.dropped]) if (await report($, { type: 'dropped', id, reason })) st.dropped.delete(id)
@@ -116,7 +140,19 @@ async function interrupt($: Engine) {
 }
 
 async function tick($: Engine) {
-  if (!st.session) st.session = String(await $.session.id())
+  if (!st.session) {
+    st.session = String(await $.session.id())
+    // Chỗ phiên này ở trong herdr — tự khai như plannotator (inboxPlaceFromEnv): HERDR_ENV=1 + HERDR_PANE_ID, không phải tmux.
+    const env = await $.env.get('HERDR_ENV')
+    const pane = await $.env.get('HERDR_PANE_ID')
+    const ws = await $.env.get('HERDR_WORKSPACE_ID')
+    const tab = await $.env.get('HERDR_TAB_ID')
+    const sock = await $.env.get('HERDR_SOCKET_PATH')
+    const term = await $.env.get('TERM_PROGRAM')
+    const pwd = await $.env.get('PWD')
+    if (env === '1' && pane && term !== 'tmux') st.place = { pane, ...(ws ? { workspace: ws } : {}), ...(tab ? { tab } : {}), ...(sock ? { socket: sock } : {}) }
+    st.cwd = pwd ?? ''
+  }
   st.idleTicks = busy() ? 0 : st.idleTicks + 1
   await flushAcks($)
   if (!st.polling && Date.now() >= st.retryAt) void poll($)
@@ -134,7 +170,7 @@ export const register: Register = (on) => {
     if (e.origin.kind === 'task-notification' && Date.now() < st.silenceUntil) return { drop: 'Atlas: anh đã bấm Dừng.' }
     if (e.origin.kind === 'composer' && !e.isMeta) {
       st.held = false // anh đã gõ ở phiên: tin bị giữ được đi ở lúc rảnh kế tiếp
-      if (!e.command) void report($, { type: 'user', text: e.text })
+      if (!e.command && st.linked) void report($, { type: 'user', text: e.text })
     }
     return next(e)
   })
@@ -145,7 +181,11 @@ export const register: Register = (on) => {
   on('turn.complete', ($, e, next) => {
     if (!e.agentId) {
       if (st.runningTurn === e.turnId) st.runningTurn = undefined
-      void report($, e.isAborted || !e.answer ? { type: 'state', busy: false } : { type: 'reply', text: e.answer })
+      const task = st.currentTask
+      st.currentTask = undefined
+      if (task) void report($, { type: 'reply', task, text: e.isAborted ? '' : (e.answer ?? '') })
+      else if (st.linked && !e.isAborted && e.answer) void report($, { type: 'reply', text: e.answer })
+      else void report($, { type: 'state', busy: false })
     }
     return next(e)
   })

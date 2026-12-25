@@ -30,6 +30,7 @@ export interface CatalogRes {
 export type Op = { type: 'skill_override'; name: string; value: 'on' | 'name-only' | 'user-invocable-only' | 'off'; file?: string } | { type: 'atlas_hook'; enabled: boolean; command: string } | { type: 'agent_deny'; name: string; deny: boolean } | { type: 'plugin_toggle'; key: string; enabled: boolean; scope?: string };
 export interface PlanRes { id: string; ops: Op[]; warnings: string[]; cli: string[]; files: Array<{ file: string; diff: string[] }> }
 export interface JournalEntry { id: string; at: string; ops: Op[]; complete: boolean; undone: boolean }
+export interface ChatSession { session: string; cwd?: string; busy: boolean; pane?: string; workspace?: string; title?: string; status: string; focused: boolean; atlas: boolean; target: boolean }
 export type ChatStatus = 'waiting' | 'lent' | 'delivered' | 'held';
 export interface ChatMsg { n: number; role: 'me' | 'terminal' | 'claude' | 'sys'; text: string; at: string; id?: string; status?: ChatStatus; heldReason?: string }
 export interface ChatState { items: ChatMsg[]; all: boolean; statuses: Array<{ n: number; status?: ChatStatus; heldReason?: string }>; connected: boolean; busy: boolean; session: string | null }
@@ -50,6 +51,10 @@ export const api = {
   chat: (since: number) => call<ChatState>(`/api/chat?since=${since}`),
   chatSend: (text: string) => call<{ ok: boolean; id: string; connected: boolean }>('/api/chat/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }),
   chatRetry: (id: string) => call<{ ok: boolean }>('/api/chat/retry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }),
+  chatSessions: () => call<{ sessions: ChatSession[]; target: string | null }>('/api/chat/sessions'),
+  chatTarget: (session: string) => call<{ ok: boolean }>('/api/chat/target', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session }) }),
+  enrichMissing: () => call<{ running: boolean; done: number; failed: number; total: number; current: string; error: string; missing?: number }>('/api/enrich-missing'),
+  enrichMissingStart: () => call<{ running: boolean }>('/api/enrich-missing', { method: 'POST' }),
   chatStop: () => call<{ ok: boolean }>('/api/chat/stop', { method: 'POST' }),
   chatStart: () => call<{ ok: boolean; step?: string; error?: string }>('/api/chat/start', { method: 'POST' }),
   plan: (ops: Op[]) => call<PlanRes>('/api/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops }) }),

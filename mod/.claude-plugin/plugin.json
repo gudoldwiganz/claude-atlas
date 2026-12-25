@@ -1,1 +1,1 @@
-{ "name": "claude-atlas-chat", "version": "0.1.0", "description": "Claude Atlas chat bridge: ô chat trên web Atlas ⇄ phiên Claude Code này" }
+{ "name": "atlas-chat", "version": "0.2.0", "description": "Claude Atlas: ô chat web ⇄ phiên Claude Code trong herdr (khuôn plannotator Inbox)", "author": { "name": "TruongDinhDTri" } }
