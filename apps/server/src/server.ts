@@ -92,7 +92,9 @@ function rescan(useCli = true): Catalog {
 // KHO THAM KHẢO: ~/.claude-atlas/references.json — engine, thư viện, addon Blender, món trả phí… không phải đồ của Claude
 // nhưng anh cần biết là có. Ghép vào catalog TRONG BỘ NHỚ (không lưu vào lịch sử quét) để tìm, gom nhóm như mọi món.
 interface RefFile { categories?: Record<string, string>; items?: Array<{ name: string; url: string; category: string; status?: string; vi?: string; install?: string }>; paidParts?: Record<string, string> }
-var paidParts: Record<string, string> = {}; // var: withRefs chạy ngay lúc nạp catalog, trước dòng này
+// var KHÔNG khởi tạo: withRefs gán nó lúc nạp catalog, TRƯỚC dòng này. Có "= {}" thì dòng này chạy sau và xoá trắng
+// ⇒ 💰 chưa bao giờ hiện từ 25/12 tới 26/12 (phiên atlas "quên" blender-car-film vì không có dữ liệu).
+var paidParts: Record<string, string> | undefined;
 function withRefs(c: Catalog): Catalog {
   const f = join(atlasHome(), 'references.json');
   let r: RefFile = {};
@@ -123,7 +125,7 @@ const slim = (o: Occurrence) => ({
   id: o.id, kind: o.kind, name: o.name, invocation: o.invocation ?? o.name, description: o.description?.slice(0, 260),
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, origin: o.pluginId ? undefined : o.origin, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
   usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
-  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), stage: stageOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: o.kind === 'reference' ? o.description : viLine(knowledge.get(o)?.summary), paid: paidParts[(o.invocation ?? o.name).replace(/^\//, '')],
+  tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), stage: stageOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: o.kind === 'reference' ? o.description : viLine(knowledge.get(o)?.summary), paid: paidParts?.[(o.invocation ?? o.name).replace(/^\//, '')],
   task: taskOf(o.invocation ?? o.name, o.description ?? ''),
   ref: o.kind === 'reference' ? { category: o.meta.category, label: o.meta.categoryLabel, status: o.meta.refStatus, install: o.meta.install, url: o.meta.url } : undefined,
 });
