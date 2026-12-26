@@ -17,7 +17,8 @@
     "atlas": "node apps/cli/src/main.ts",
     "serve": "node apps/server/src/server.ts",
     "build:web": "npm run build -w @atlas/web",
-    "scan": "node apps/cli/src/main.ts scan"
+    "scan": "node apps/cli/src/main.ts scan",
+    "up": "bash bin/atlas-up.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

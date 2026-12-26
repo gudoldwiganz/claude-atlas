@@ -17,7 +17,8 @@ HERDR_APP="${ATLAS_HERDR_APP:-/Applications/Herdr.app}"
 TERM_WS_LABEL="Claude Atlas"
 
 _tlog() { echo "[term] $*" >&2; }
-_herdr_running() { "$HERDR" status server 2>/dev/null | grep -q "status: running"; }
+# Hỏi lại tối đa 3 lần: 26/12 herdr đang bận trả lời hụt MỘT lần ⇒ script nhảy sang app Herdr, mở server + phiên atlas nhầm bên.
+_herdr_running() { local i; for i in 1 2 3; do "$HERDR" status server 2>/dev/null | grep -q "status: running" && return 0; sleep 0.7; done; return 1; }
 _hc_running() { "$HC" server status >/dev/null 2>&1; }
 _has_ghostty() { [ -d /Applications/Ghostty.app ] || [ -d "$HOME/Applications/Ghostty.app" ]; }
 

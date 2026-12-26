@@ -3,6 +3,9 @@ import type { Catalog, Occurrence } from '@atlas/core';
 import { BM25 } from './bm25.ts';
 import { VectorCache, embed, embedWarm, available, cosine, docText, Q_PREFIX } from './embed.ts';
 import { expandQuery } from './expand.ts';
+import { fold } from './bm25.ts';
+import { taskOf } from './topics.ts';
+export { TASKS, OTHER, TASK_ORDER, taskOf, taskInfo } from './topics.ts';
 
 export { available as embeddingsAvailable } from './embed.ts';
 
@@ -34,7 +37,9 @@ export interface FindOptions { k?: number; mode?: Mode; kinds?: string[]; minSim
 /** Nhận diện loại trong câu hỏi — lọc nhẹ, không gọi AI. */
 export function kindIntent(q: string): string[] | undefined {
   const s = q.toLowerCase();
-  if (/\b(sub-?agents?|agents?)\b/.test(s)) return ['agent'];
+  // Chỉ lọc agent khi người hỏi MUỐN một agent ("agent nào…", "có agent…", mở đầu bằng agent). "kế hoạch CỦA agent" là nói VỀ agent,
+  // không phải xin agent (26/12: câu duyệt plan của agent bị lọc mất /plannotator).
+  if (/\bsub-?agents?\b/.test(s) || /^agents?\b/.test(s) || /\b(có|dùng|gọi|tìm|những|cần|một) (sub-?)?agents?\b/.test(s) || /\bagents? (nào|gì|để|cho|giúp|chuyên)\b/.test(s)) return ['agent'];
   if (/\bmcp\b|connector|server mcp/.test(s)) return ['mcp'];
   if (/\bhooks?\b/.test(s)) return ['hook'];
   if (/\bplugins?\b/.test(s)) return ['plugin'];
@@ -99,6 +104,28 @@ export class Searcher {
     return out;
   }
 
+  /** LIỆT KÊ ĐỦ (26/12): mọi món có chữ đó trong TÊN / bộ cài, hoặc nguyên chữ trong MÔ TẢ — không cắt top-k, không xếp theo nghĩa.
+   *  Dùng khi câu trông như tên/tiền tố ("blender-", "bl-", "rig", "godot") hoặc người hỏi muốn "toàn bộ". */
+  list(query: string, opts: { kinds?: string[] } = {}): Array<{ item: Occurrence; inName: boolean; task: string }> {
+    const terms = fold(query).split(/[^a-z0-9]+/).filter(Boolean);
+    if (!terms.length) return [];
+    const word = (t: string) => new RegExp(`(^|[^a-z0-9])${t}`);
+    const res: Array<{ item: Occurrence; inName: boolean; task: string }> = [];
+    const seen = new Set<string>();
+    for (const o of this.items) {
+      if (o.kind === 'plugin' && !opts.kinds?.includes('plugin')) continue;
+      if (opts.kinds && !opts.kinds.includes(o.kind)) continue;
+      const nameT = fold(`${o.invocation ?? ''} ${o.name} ${o.pluginId ?? ''} ${o.origin ?? ''}`);
+      const descT = fold(`${o.description ?? ''} ${o.whenToUse ?? ''}`);
+      const inName = terms.every((t) => word(t).test(nameT));
+      if (!inName && !terms.every((t) => word(t).test(descT) || word(t).test(nameT))) continue;
+      const base = `${o.kind === 'command' ? 'skill' : o.kind}:${(o.invocation ?? o.name).split(':').pop()!.replace(/^[/@]/, '').toLowerCase()}`;
+      if (seen.has(base)) continue; seen.add(base);
+      res.push({ item: o, inName, task: taskOf(o.invocation ?? o.name, o.description ?? '') });
+    }
+    return res.sort((a, b) => Number(b.inName) - Number(a.inName) || (a.item.invocation ?? a.item.name).localeCompare(b.item.invocation ?? b.item.name));
+  }
+
   find(query: string, opts: FindOptions = {}, qvec?: number[]): Hit[] {
     const k = opts.k ?? 10;
     // Đo 17/12 trên bộ đề: chỉ-nghĩa top-3 84% > lai 48% > chữ 12% (câu tiếng Việt, mô tả tiếng Anh).
@@ -137,6 +164,9 @@ export class Searcher {
     for (const h of out) { const n = (h.item.usage?.typed ?? 0) + (h.item.usage?.auto ?? 0) + (h.item.usage?.lifetime ?? 0); if (n) h.score *= 1 + Math.min(0.04, Math.log10(1 + n) * 0.02); }
     // Món anh ghim ⭐: ưu tiên rõ (+25%) — đây là lựa chọn của anh, không phải đoán.
     if (opts.pinned) for (const h of out) if (opts.pinned.has(h.item.id)) h.score *= 1.25;
+    // "ngoài X" / "không phải X" / "other than X" ⇒ món mang tên X xuống dưới (26/12: "engine 3D cho web ngoài three.js" ra toàn three.js).
+    const not = [...fold(query).matchAll(/\b(?:ngoai|khong phai|tru|other than|except|besides)\s+([a-z0-9.\-]+)/g)].map((m) => m[1].replace(/[^a-z0-9]/g, '')).filter((t) => t.length > 1);
+    if (not.length) for (const h of out) { const n = fold(`${h.item.invocation ?? ''} ${h.item.name}`).replace(/[^a-z0-9]/g, ''); if (not.some((t) => n.includes(t))) h.score *= 0.5; }
     out.sort((a, b) => b.score - a.score);
     // Gộp các bản cùng tên ngắn (vd frontend-design nằm trong 3 plugin) thành một dòng "còn N bản khác".
     const seen = new Map<string, Hit>();

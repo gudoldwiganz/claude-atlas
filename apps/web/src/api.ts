@@ -19,8 +19,9 @@ export interface Item {
   status: { enabled: string; effective: string; listing: string };
   usage?: { typed: number; auto: number; lifetime?: number; lastUsed?: string; verdict?: string; weekly?: number[] };
   tokens?: { alwaysOn?: number; onInvoke?: number; source: string }; warnings: number; override?: string; purpose?: string; version?: string; hasKnowledge: boolean;
-  sim?: number; rel?: number; why?: string; alsoAt?: number; vi?: string; stage?: string; paid?: string; ref?: { category: string; label: string; status?: string; install?: string; url: string };
+  sim?: number; rel?: number; why?: string; alsoAt?: number; vi?: string; stage?: string; paid?: string; task?: string; inName?: boolean; ref?: { category: string; label: string; status?: string; install?: string; url: string };
 }
+export interface ListRes { total: number; inName: number; groups: Array<{ id: string; label: string; emoji: string; items: Item[] }> }
 export interface CatalogRes {
   scannedAt: string; claudeVersion?: string; warnings: string[]; items: Item[];
   listing?: { at?: string; total: number; withDescription: number; truncated?: number; nameOnly: number; chars: number; source: string };
@@ -46,6 +47,7 @@ export const api = {
   catalog: () => call<CatalogRes>('/api/catalog'),
   item: (id: string) => call<Detail>(`/api/item/${id}`),
   find: (q: string, kind?: string, k?: number) => call<Item[]>(`/api/find?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}${k ? `&k=${k}` : ''}`),
+  list: (q: string, kind?: string) => call<ListRes>(`/api/list?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
   enrich: (id: string) => call<Knowledge>(`/api/enrich/${id}`, { method: 'POST' }),
   scan: () => call<{ ok: boolean; n: number }>('/api/scan', { method: 'POST' }),
   chat: (since: number) => call<ChatState>(`/api/chat?since=${since}`),

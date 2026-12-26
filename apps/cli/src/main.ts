@@ -3,7 +3,7 @@
 import { scan } from '@atlas/scanner';
 import { Store, atlasHome } from '@atlas/store';
 import type { Catalog, Occurrence } from '@atlas/core';
-import { Searcher, embeddingsAvailable, type Mode } from '@atlas/search';
+import { Searcher, embeddingsAvailable, type Mode, TASK_ORDER, taskInfo, taskOf } from '@atlas/search';
 import { join } from 'node:path';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -135,6 +135,7 @@ switch (cmd) {
     break;
   }
   case 'find': find(load(), args.slice(1).filter((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1].startsWith('--') && ['k', 'mode', 'kind'].includes(all[i - 1].slice(2)))).join(' ')); break;
+  case 'list': listAll(load(), args.slice(1).filter((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1] === '--kind')).join(' ')); break;
   case 'eval': runEval(load()); break;
   case 'serve': case 'web': {
     const srv = join(fileURLToPath(new URL('.', import.meta.url)), '../../server/src/server.ts');
@@ -154,7 +155,8 @@ switch (cmd) {
   atlas ls [--kind skill|agent|hook|mcp|plugin] [--scope user|project|plugin|claude_ai]
            [--plugin <tên>] [--invisible] [--unused] [--used] [--warnings] [--sort used] [--long]
   atlas show <tên | /lệnh | @agent>    xem chi tiết một món
-  atlas find "<anh muốn làm gì>" [--k 10] [--mode hybrid|embed|bm25] [--kind agent]
+  atlas find "<anh muốn làm gì>" [--k 10|all] [--mode hybrid|embed|bm25] [--kind agent]
+  atlas list "<tên / tiền tố / chữ>" [--kind skill]   LIỆT KÊ ĐỦ mọi món có chữ đó (tên, bộ cài, mô tả), gom theo việc — không cắt top-k
                                        tìm theo nhu cầu (tiếng Việt hay Anh), kèm vì sao
   atlas eval [--all] [--file …]        chấm cách tìm trên bộ đề (--all: so cả 3 cách)
   atlas serve [--no-open]              mở giao diện web ở http://127.0.0.1:4747 (chỉ trên máy)
@@ -176,8 +178,8 @@ function searcher(cat: Catalog, quiet = false): Searcher {
 function find(cat: Catalog, q: string) {
   if (!q) { console.log('Gõ: atlas find "anh muốn làm gì"'); return; }
   const s = searcher(cat);
-  const hits = s.find(q, { k: Number(opt('k') ?? 10), mode: (opt('mode') as Mode) ?? undefined, kinds: opt('kind')?.split(',') });
-  if (json) return console.log(JSON.stringify(hits.map((h) => ({ invocation: h.item.invocation ?? h.item.name, kind: h.item.kind, where: where(h.item), sim: h.sim, why: h.why, description: h.item.description })), null, 2));
+  const hits = s.find(q, { k: opt('k') === 'all' ? 2000 : Number(opt('k') ?? 10), mode: (opt('mode') as Mode) ?? undefined, kinds: opt('kind')?.split(',') });
+  if (json) return console.log(JSON.stringify(hits.map((h) => ({ invocation: h.item.invocation ?? h.item.name, kind: h.item.kind, where: where(h.item), sim: h.sim, why: h.why, task: taskOf(h.item.invocation ?? h.item.name, h.item.description ?? ''), description: h.item.description })), null, 2));
   if (!hits.length) { console.log('Không có món nào phù hợp trong tủ của anh.'); return; }
   console.log(C.d(`\n🔎 "${q}"\n`));
   hits.forEach((h, i) => {
@@ -186,6 +188,21 @@ function find(cat: Catalog, q: string) {
     if (o.description) console.log(`      ${o.description.slice(0, 140)}${o.description.length > 140 ? '…' : ''}`);
     console.log(`      ${C.d('vì sao: ' + h.why)}${h.alsoAt.length ? C.d(` · còn ${h.alsoAt.length} bản khác`) : ''}`);
   });
+}
+
+/** Liệt kê đủ: không cần nhúng nghĩa (chạy tức thì), không cắt. */
+function listAll(cat: Catalog, q: string) {
+  if (!q) { console.log('Gõ: atlas list "blender"  (tên, tiền tố hoặc một chữ)'); return; }
+  const s = new Searcher(cat, undefined, aiText);
+  const rows = s.list(q, { kinds: opt('kind')?.split(',') });
+  if (json) return console.log(JSON.stringify({ query: q, total: rows.length, groups: TASK_ORDER.map((id) => ({ ...taskInfo(id), items: rows.filter((r) => r.task === id).map((r) => ({ invocation: r.item.invocation ?? r.item.name, kind: r.item.kind, where: where(r.item), inName: r.inName, description: r.item.description })) })).filter((g) => g.items.length) }, null, 2));
+  if (!rows.length) { console.log(`Không có món nào có chữ "${q}".`); return; }
+  console.log(C.d(`\n📋 "${q}" — ${rows.length} món (${rows.filter((r) => r.inName).length} có chữ trong TÊN)\n`));
+  for (const id of TASK_ORDER) {
+    const g = rows.filter((r) => r.task === id); if (!g.length) continue;
+    const t = taskInfo(id); console.log(C.b(`${t.emoji} ${t.label} (${g.length})`));
+    for (const r of g) console.log(`   ${listIcon(r.item)} ${r.item.invocation ?? r.item.name}${r.inName ? '' : C.d(' ·mô tả')}  ${C.d((r.item.description ?? '').slice(0, 110))}`);
+  }
 }
 
 /** Bộ đề: mỗi dòng {"q": "...", "expect": ["/skill", "@agent"...], "src": "anh|em|transcript"}. expect rỗng = phải trả "không có". */

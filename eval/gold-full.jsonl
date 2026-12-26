@@ -1,0 +1,5 @@
+// Đề "ĐỦ" (26/12): câu hỏi kiểu "toàn bộ X" — chấm ĐỘ PHỦ (recall), không chấm hạng. expect = danh sách em liệt kê tay cho anh ngày 26/12, đọc mô tả từng món.
+{"q":"toàn bộ skill blender về game motion: rig, animation, mocap, xuất sang game","list":"blender","task":"motion","expect":["/blender-animation","/bl-animation","/blk-blender-toolkit","/blender-character-rigging","/bl-rigging","/blender-facial-shapekeys"]}
+{"q":"toàn bộ skill blender về game motion: rig, animation, mocap, xuất sang game","list":"blender","task":"export","expect":["/blender-export-pipelines","/bl-export-pipeline","/bl-godot-export","/bl-unity-export","/bl-unreal-export","/blender-web-3d","/blk-threejs-export"]}
+{"q":"tối ưu và kiểm tra asset blender trước khi đưa vào game","list":"blender","task":"optimize","expect":["/blender-game-optimization","/bl-asset-optimization","/bl-lod-pipeline","/bl-collision-proxy","/blender-asset-qa","/bl-qa-review"]}
+{"q":"liệt kê toàn bộ skill blender","list":"blender","expect":["/bl-animation","/blender-forest","/blk-turntable","/bl-psx-horror-style","/blender-core","/bl-genre-survival","/blender-gaussian-splats","/blk-polyhaven-texture-apply"]}

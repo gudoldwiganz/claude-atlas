@@ -4,8 +4,8 @@ import {
   Paintbrush, Presentation, Bug, Gamepad2, FileText, Telescope, ShieldCheck, ShieldAlert, AlertTriangle, EyeOff,
   Layers, Sparkles, Command, ArrowUpRight, Network, FolderOpen, List, MessageCircle, Send, Square,
 } from 'lucide-react';
-import { api, type CatalogRes, type ChatMsg, type ChatSession, type Detail, type Item } from './api';
-import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, splitRelevant, usedCount, where } from './ui';
+import { api, type CatalogRes, type ChatMsg, type ChatSession, type Detail, type Item, type ListRes } from './api';
+import { Button, KIND, KindBadge, KindIcon, SEEN, SeenPill, ago, bundleOf, copy, splitRelevant, usedCount, where, TASK_META } from './ui';
 import { Bars, Donut, Line } from './charts';
 import { NavItem, PageHead, SearchPill, CardHead, Delta } from './Shell';
 import { ReviewDialog, History } from './Actions';
@@ -662,7 +662,8 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   const [res, setRes] = useState<Item[]>([]);
   const [sel, setSel] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [by, setBy] = useState<'bundle' | 'stage' | 'rank'>('bundle');
+  const [by, setBy] = useState<'task' | 'bundle' | 'stage' | 'rank'>('task');
+  const [lst, setLst] = useState<ListRes>();        // LIỆT KÊ ĐỦ khi gõ một chữ / tên / tiền tố
   const [pack, setPack] = useState<string>();         // lọc theo một bộ cài (pack)
   const [topic, setTopic] = useState<string>();       // lọc nhanh theo chủ đề (mục đích)
   const [more, setMore] = useState(false);            // hiện cả món ít liên quan
@@ -672,9 +673,11 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { const el = inp.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   useEffect(() => {
-    if (!q.trim()) { setRes([]); setLoading(false); return; }
+    if (!q.trim()) { setRes([]); setLst(undefined); setLoading(false); return; }
     setLoading(true);
-    const t = setTimeout(() => api.find(q, undefined, 40).then((r) => { setRes(r); setSel(0); setMore(false); setErr(undefined); }).catch((e) => { setRes([]); setErr(String(e?.message ?? e)); }).finally(() => setLoading(false)), 140);
+    // Một chữ / tên / tiền tố ("blender-", "rig", "godot") ⇒ LIỆT KÊ ĐỦ mọi món có chữ đó; câu nhiều chữ ⇒ tìm theo nghĩa.
+    const one = /^\S{2,}$/.test(q.trim());
+    const t = setTimeout(() => Promise.all([api.find(q, undefined, 60), one ? api.list(q).catch(() => undefined) : Promise.resolve(undefined)]).then(([r, l]) => { setRes(r); setLst(l && l.total > 0 ? l : undefined); setSel(0); setMore(false); setErr(undefined); }).catch((e) => { setRes([]); setErr(String(e?.message ?? e)); }).finally(() => setLoading(false)), 140);
     return () => clearTimeout(t);
   }, [q]);
   const label = useMemo(() => new Map((cat?.purposes ?? []).map((p) => [p.id, p.label])), [cat]);
@@ -687,9 +690,10 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
       const all = cat.items.filter((i) => i.purpose === topic && ['skill', 'command', 'agent', 'mcp', 'plugin', 'reference'].includes(i.kind));
       return { strong: [...all].sort((a, b) => usedCount(b) - usedCount(a) || a.invocation.localeCompare(b.invocation)), weak: [] as Item[] };
     }
+    if (lst) { const all = lst.groups.flatMap((g) => g.items); const r = topic ? all.filter((i) => i.purpose === topic) : all; return { strong: r, weak: [] as Item[] }; }
     const r = topic ? res.filter((i) => i.purpose === topic) : res;
     return topic ? { strong: r, weak: [] as Item[] } : splitRelevant(r);
-  }, [q, res, topic, cat]);
+  }, [q, res, lst, topic, cat]);
   const base = more ? [...strong, ...weak] : strong;
   // Các bộ (pack) có món trong kết quả — để bấm lọc. Đếm trên kết quả chưa lọc bộ.
   const packs = useMemo(() => {
@@ -699,22 +703,24 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
   }, [base]);
   const shown = pack ? base.filter((r) => bundleOf(r).id === pack) : base;
   const topicCounts = useMemo(() => {
-    const src = q.trim() ? res : cat?.items ?? [];
+    const src = q.trim() ? (lst ? lst.groups.flatMap((g) => g.items) : res) : cat?.items ?? [];
     const m = new Map<string, number>();
     for (const i of src) if (i.purpose && (q.trim() || ['skill', 'command', 'agent', 'mcp', 'plugin', 'reference'].includes(i.kind))) m.set(i.purpose, (m.get(i.purpose) ?? 0) + 1);
     return m;
-  }, [q, res, cat]);
+  }, [q, res, lst, cat]);
   const grouped = useMemo(() => {
     const g = new Map<string, { title: string; sub?: string; icon: React.ReactNode; items: Item[] }>();
     for (const r of shown) {
       let id: string, title: string, sub: string | undefined, icon: React.ReactNode;
       if (by === 'rank') { id = ''; title = ''; icon = null; }
+      else if (by === 'task') { const t = TASK_META.find((x) => x.id === (r.task ?? 'other')) ?? TASK_META[TASK_META.length - 1]; id = t.id; title = t.label; icon = <span className="text-[14px]">{t.emoji}</span>; }
       else if (by === 'stage') { id = r.stage ?? '9'; const n = stageNo(id); title = n ? `Bước ${n} · ${stageLabel.get(id)}` : 'Khác'; icon = <span className="text-[12px] font-semibold">{n || '·'}</span>; }
       else { const b = bundleOf(r); id = b.id; title = b.label; sub = b.type === 'repo' ? 'bộ cài rời' : b.type === 'plugin' ? 'plugin' : b.type === 'project' ? 'project' : undefined; icon = /game/i.test(b.label) ? <Gamepad2 size={14} /> : <Layers size={14} />; }
       if (!g.has(id)) g.set(id, { title, sub, icon, items: [] });
       g.get(id)!.items.push(r);
     }
     const e = [...g.entries()];
+    if (by === 'task') { const ord = (id: string) => TASK_META.findIndex((x) => x.id === id); return e.sort((a, b) => ord(a[0]) - ord(b[0])); }
     return by === 'stage' ? e.sort((a, b) => a[0].localeCompare(b[0])) : e;
   }, [shown, by, stageLabel]);
   const flat = grouped.flatMap(([, x]) => x.items);
@@ -755,7 +761,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
           <Search size={20} className="text-ink-3" />
           <input ref={inp} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Anh muốn làm gì? vd: làm game platformer, sửa lỗi web trắng trang…" className="h-[66px] flex-1 bg-transparent text-[18px] outline-none placeholder:text-ink-3" />
           {loading ? <RefreshCw size={16} className="animate-spin text-ink-3" /> : q && <button onClick={() => { setQ(''); inp.current?.focus(); }} aria-label="Xoá" className="text-ink-3 hover:text-ink"><X size={16} /></button>}
-          {(flat.length > 0 || pack) && <Seg v={by} set={setBy} opts={[['bundle', 'Theo bộ'], ['stage', 'Theo bước làm'], ['rank', 'Hợp nhất']]} />}
+          {(flat.length > 0 || pack) && <Seg v={by} set={setBy} opts={[['task', 'Theo việc'], ['bundle', 'Theo bộ'], ['stage', 'Theo bước làm'], ['rank', lst ? 'A→Z' : 'Hợp nhất']]} />}
         </div>
         {/* Lọc nhanh theo chủ đề — bấm là thu hẹp; chưa gõ gì thì bấm để duyệt cả chủ đề */}
         <div className="scroll flex gap-2 overflow-x-auto border-b border-line px-6 pb-3">
@@ -793,7 +799,7 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
             <div ref={list} className="scroll w-[54%] shrink-0 overflow-y-auto border-r border-line p-3">
               {!loading && err && <Empty icon={<AlertTriangle size={18} />} title="Không tìm được, lỗi kết nối server" body={err} />}
               {!loading && !err && !flat.length && <Empty icon={<Search size={18} />} title={topic ? 'Chủ đề này không có món nào khớp' : 'Không có món nào đã cài phù hợp'} body={topic ? 'Bấm "Tất cả" để bỏ lọc chủ đề.' : 'Atlas chỉ tìm trong những gì máy anh đang có. Thử nói theo cách khác.'} />}
-              {roadmap.length >= 2 && (
+              {!lst && roadmap.length >= 2 && (
                 <div className="mx-1 mb-3 mt-1 rounded-[16px] border border-[#e3d3bb] bg-[#fbf6ee] p-4">
                   <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink"><Network size={15} className="text-[#8a5f2c]" />Lộ trình gợi ý{pack ? ` trong bộ ${packs.find((x) => x.b.id === pack)?.b.label ?? ''}` : ''}<span className="text-[12px] font-normal text-ink-3">· dùng theo thứ tự từ trên xuống</span></div>
                   <ol className="mt-3 space-y-2">
@@ -811,13 +817,19 @@ function Palette({ cat, initial, onClose, onOpen }: { cat?: CatalogRes; initial:
                   </ol>
                 </div>
               )}
-              {!browsing && flat.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
+              {!browsing && !lst && flat.length > 1 && <WorkflowPanel q={q} onOpen={onOpen} />}
               {by === 'stage' && flat.length > 0 && <div className="mx-1 mb-1 mt-2 rounded-[12px] bg-accent-soft/60 px-3.5 py-2.5 text-[12.5px] leading-[1.5] text-ink-2">Đi từ trên xuống: <b className="text-ink">ý tưởng → thiết kế → xây dựng → tài nguyên → kiểm thử → phát hành</b>. Mỗi bước là những món anh đã cài hợp với việc này.</div>}
-              {flat.length > 0 && <div className="px-2.5 pb-1 pt-2 text-[12.5px] text-ink-3">{browsing ? <>Chủ đề <b className="text-ink">{label.get(topic!)}</b> · {flat.length} món, dùng nhiều lên đầu</> : <><b className="text-ink">{strong.length} món hợp</b>{topic && <> trong chủ đề {label.get(topic)}</>}, xếp từ hợp nhất</>}</div>}
+              {lst && <div className="mx-1 mb-2 mt-1 rounded-[14px] border border-[#d9e3cf] bg-[#f1f6ec] px-4 py-3 text-[13px] text-[#3f5532]"><b className="text-[14px]">📋 Danh sách đầy đủ · {lst.total} món</b> có chữ “{q.trim()}” trong tên, bộ cài hoặc mô tả — không cắt bớt. <span className="text-[#6b7d5e]">Gõ cả câu (vd “làm animation nhân vật game”) để tìm theo nghĩa.</span></div>}
+              {by === 'task' && grouped.length > 2 && (
+                <div className="mx-1 mb-2 flex flex-wrap gap-1.5">
+                  {grouped.map(([id, g]) => <button key={id} onClick={() => list.current?.querySelector(`[data-sec="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })} className="inline-flex h-7 items-center gap-1 rounded-full border border-line bg-panel px-2.5 text-[12px] text-ink-2 hover:border-accent hover:text-accent">{g.icon}{g.title}<span className="tnum text-ink-3">{g.items.length}</span></button>)}
+                </div>
+              )}
+              {!lst && flat.length > 0 && <div className="px-2.5 pb-1 pt-2 text-[12.5px] text-ink-3">{browsing ? <>Chủ đề <b className="text-ink">{label.get(topic!)}</b> · {flat.length} món, dùng nhiều lên đầu</> : <><b className="text-ink">{strong.length} món hợp</b>{topic && <> trong chủ đề {label.get(topic)}</>}, xếp từ hợp nhất</>}</div>}
               {grouped.map(([id, g]) => (
-                <div key={id} className="mb-2">
+                <div key={id} data-sec={id} className="mb-2">
                   {id && <div className="sticky top-0 z-[1] flex items-center gap-2.5 bg-canvas/95 px-2.5 pb-2 pt-3 backdrop-blur">
-                    <span className={`grid h-7 w-7 place-items-center rounded-[9px] ${by === 'stage' ? 'bg-accent text-white' : 'bg-[#f7efe2] text-[#8a5f2c]'}`}>{g.icon}</span>
+                    <span className={`grid h-7 w-7 place-items-center rounded-[9px] ${by === 'task' ? 'bg-[#f1f6ec]' : by === 'stage' ? 'bg-accent text-white' : 'bg-[#f7efe2] text-[#8a5f2c]'}`}>{g.icon}</span>
                     {by === 'bundle' && !pack
                       ? <button onClick={() => setPack(id)} className="text-[15px] font-semibold text-ink hover:underline" title="Chỉ xem bộ này">{g.title}</button>
                       : <span className="text-[15px] font-semibold text-ink">{g.title}</span>}

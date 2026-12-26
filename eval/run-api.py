@@ -11,9 +11,9 @@ def strong(hits):
     v = lambda h: h.get('rel', h.get('sim'))
     top = next((v(h) for h in hits if v(h) is not None), None)
     if top is None: return hits
-    cut = max(0.36, top - 0.1)
+    cut = max(0.36, min(top - 0.1, 0.44))  # khớp ui.tsx splitRelevant (26/12)
     return [h for i, h in enumerate(hits) if i < 3 or (v(h) or 0) >= cut]
-files = sys.argv[1:] or sorted(glob.glob(os.path.join(os.path.dirname(__file__), '*.jsonl')))
+files = sys.argv[1:] or sorted(f for f in glob.glob(os.path.join(os.path.dirname(__file__), '*.jsonl')) if not f.endswith('gold-full.jsonl'))  # gold-full = đề ĐỘ PHỦ, chấm bằng run-recall.py
 tot = {'n': 0, 'h1': 0, 'h3': 0, 'h5': 0, 'mrr': 0.0, 'seen': 0}; miss = []
 for f in files:
     for line in open(f):

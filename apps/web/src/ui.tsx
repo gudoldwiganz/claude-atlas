@@ -53,6 +53,15 @@ export const where = (i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope'>) =>
 /** "Bộ" của một món: plugin, repo GitHub nó được clone về (skill/agent cài rời), project, hay món lẻ của anh. */
 export interface Bundle { id: string; label: string; sub?: string; type: 'plugin' | 'repo' | 'project' | 'own' | 'claude_ai' | 'ref'; url?: string; order: number }
 const pretty = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+/** "Theo việc" — khớp packages/search/src/topics.ts (thứ tự = thứ tự hiện). */
+export const TASK_META: Array<{ id: string; emoji: string; label: string }> = [
+  { id: 'motion', emoji: '🏃', label: 'Rig & chuyển động' }, { id: 'sim', emoji: '🌊', label: 'Mô phỏng · vải · tóc' },
+  { id: 'export', emoji: '📤', label: 'Xuất sang game / engine / web' }, { id: 'optimize', emoji: '🧹', label: 'Tối ưu & kiểm tra' },
+  { id: 'camera', emoji: '🎬', label: 'Camera · phim · video' }, { id: 'env', emoji: '🌲', label: 'Môi trường & cảnh' },
+  { id: 'look', emoji: '💡', label: 'Chất liệu · ánh sáng · render' }, { id: 'model', emoji: '🧱', label: 'Dựng hình' },
+  { id: 'style', emoji: '🖌️', label: 'Phong cách & art direction' }, { id: 'core', emoji: '⚙️', label: 'Nền tảng & tự động hoá' },
+  { id: 'other', emoji: '📦', label: 'Khác' },
+];
 export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'origin'> & { ref?: Item['ref'] }): Bundle {
   if (i.ref) return { id: `ref:${i.ref.category}`, label: `Kho tham khảo · ${i.ref.label}`, sub: 'Không phải đồ của Claude — để biết là có', type: 'ref', order: 5 };
   if (i.pluginId) { const n = i.pluginId.replace(/@.*/, ''); return { id: `plugin:${n}`, label: pretty(n), sub: 'Plugin', type: 'plugin', order: 2 }; }
@@ -61,7 +70,7 @@ export function bundleOf(i: Pick<Item, 'pluginId' | 'projectRoot' | 'scope' | 'o
     const m = i.origin.replace(/\.git$/, '').match(/[:/]([^/:]+)\/([^/]+)$/);
     if (m) {
       const url = `https://github.com/${m[1]}/${m[2]}`;
-      return { id: `repo:${m[1]}/${m[2]}`, label: pretty(m[2]), sub: `Bộ cài rời · ${m[1]}/${m[2]}`, type: 'repo', url, order: 1 };
+      return { id: `repo:${m[1]}/${m[2]}`, label: `${pretty(m[2])} · ${m[1]}`, sub: `Bộ cài rời · ${m[1]}/${m[2]}`, type: 'repo', url, order: 1 };
     }
   }
   if (i.scope === 'claude_ai') return { id: 'claude_ai', label: 'claude.ai', sub: 'Kết nối từ claude.ai', type: 'claude_ai', order: 4 };
@@ -73,7 +82,8 @@ export function splitRelevant<T extends { sim?: number; rel?: number }>(hits: T[
   const v = (h: T) => h.rel ?? h.sim;
   const top = hits.map(v).find((x) => x !== undefined);
   if (top === undefined) return { strong: hits, weak: [] };
-  const cut = Math.max(0.36, top - 0.1);
+  // 26/12: trần 0.44 — trước đây một món điểm cao (MCP 58%) kéo ngưỡng lên 48%, đẩy cả trăm món 45% xuống "ít liên quan".
+  const cut = Math.max(0.36, Math.min(top - 0.1, 0.44));
   const strong = hits.filter((h, n) => n < 3 || (v(h) ?? 0) >= cut);
   return { strong, weak: hits.filter((h) => !strong.includes(h)) };
 }

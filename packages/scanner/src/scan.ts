@@ -172,6 +172,21 @@ export function scan(opts: ScanOptions = {}): Catalog {
         warnings: authed ? [] : ['connector chưa đăng nhập — chỉ có tool authenticate'],
       });
     }
+    // 26/12: skill CÓ SẴN trong Claude Code (dataviz, simplify, loop…) — không có file trên máy nên quét thư mục không thấy,
+    // nhưng nằm trong danh sách skill Claude thật sự nhận được. Thêm như món scope 'managed' (bản nhà sản xuất).
+    if (u.listing) {
+      const known = new Set(occ.filter((o) => o.kind === 'skill' || o.kind === 'command').flatMap((o) => { const n = o.invocation!.slice(1).toLowerCase(); return [n, n.split(':').pop()!, o.name.toLowerCase()]; }));
+      for (const n of u.listing.names) {
+        if (known.has(n) || known.has(n.split(':').pop()!)) continue;
+        if (n.includes(':')) continue; // tên plugin:skill mà không thấy file = plugin đã gỡ/đổi tên — bỏ, không bịa
+        occ.push({
+          id: `builtin-${n}`, kind: 'skill', name: n, key: `skill:/${n}`, invocation: `/${n}`, description: u.listing.descs?.[n],
+          scope: 'managed', path: 'built-in', meta: { builtin: true },
+          status: { installed: 'yes', enabled: 'yes', listing: u.listing.withDesc.includes(n) ? 'full' : 'name-only', effective: 'yes', evidence: { installed: { source: 'transcript', ref: 'skill_listing', confidence: 'medium' } } },
+          warnings: [],
+        });
+      }
+    }
     const now = opts.now ?? Date.now();
     for (const o of occ) {
       const k = o.kind === 'command' ? `skill:${o.invocation}` : o.kind === 'skill' ? `skill:${o.invocation}` : o.kind === 'agent' ? `agent:${o.invocation}` : o.kind === 'mcp' ? `mcp:${(o.invocation?.split('__')[1] ?? o.name).toLowerCase()}` : o.kind === 'hook' ? `hook:${o.meta.event}` : undefined;

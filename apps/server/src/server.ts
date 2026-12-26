@@ -11,8 +11,8 @@ import { exec } from 'node:child_process';
 import type { Catalog, Occurrence } from '@atlas/core';
 import { scan } from '@atlas/scanner';
 import { Store, atlasHome } from '@atlas/store';
-import { Searcher, embeddingsAvailable, queryVector } from '@atlas/search';
-import { spawn } from 'node:child_process';
+import { Searcher, embeddingsAvailable, queryVector, taskOf, taskInfo, TASK_ORDER } from '@atlas/search';
+import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { KnowledgeStore, securityScan, describeLint, recommendWorkflow, setAsker } from '@atlas/intel';
 import { createConnection } from 'node:net';
@@ -28,6 +28,25 @@ const WEB = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 // Model nhúng ấm: một llama-server chạy kèm server Atlas (chỉ 127.0.0.1), tắt cùng lúc.
 const EMBED_PORT = Number(process.env.ATLAS_EMBED_PORT ?? 4748);
 const MODEL = process.env.ATLAS_EMBED_MODEL || join(homedir(), '.cache/llama-embed/gemma-embed.gguf');
+// 26/12: một llama-server MỒ CÔI (cha đã chết, 17 giờ) giữ cổng 4748, /health trả 200 nhưng /embedding treo ⇒ server mới không
+// bật được model riêng, mọi lần tìm chờ hết 4 s timeout rồi mới nạp model nguội (4,7 s/lần). Khởi động: thử nhúng thật một câu;
+// treo ⇒ tắt đúng tiến trình llama-server đang giữ cổng, rồi bật cái mới.
+async function warmOk(url: string) {
+  try { const r = await fetch(`${url}/embedding`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"content":["ok"]}', signal: AbortSignal.timeout(3000) }); return r.ok; } catch { return false; }
+}
+let reuseWarm = false;
+if (existsSync(MODEL) && !process.env.ATLAS_EMBED_URL) {
+  const holders = spawnSync('lsof', ['-t', `-iTCP:${EMBED_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
+  if (holders.length) {
+    if (await warmOk(`http://127.0.0.1:${EMBED_PORT}`)) reuseWarm = true;
+    else for (const pid of holders) {
+      const cmd = spawnSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' }).stdout;
+      if (/llama-server/.test(cmd)) { try { process.kill(Number(pid)); console.log(`🧹 tắt llama-server treo (pid ${pid}) đang giữ cổng ${EMBED_PORT}`); } catch {} }
+    }
+    if (!reuseWarm) await new Promise((r) => setTimeout(r, 800));
+  }
+}
+if (reuseWarm) process.env.ATLAS_EMBED_URL = `http://127.0.0.1:${EMBED_PORT}`;
 if (existsSync(MODEL) && !process.env.ATLAS_EMBED_URL) {
   const llama = spawn('llama-server', ['-m', MODEL, '--embedding', '--pooling', 'mean', '--host', '127.0.0.1', '--port', String(EMBED_PORT), '-c', '2048', '-ub', '2048', '-b', '2048', '--log-disable'], { stdio: 'ignore' });
   llama.on('error', () => {});
@@ -105,6 +124,7 @@ const slim = (o: Occurrence) => ({
   scope: o.scope, pluginId: o.pluginId, projectRoot: o.projectRoot, origin: o.pluginId ? undefined : o.origin, status: { enabled: o.status.enabled, effective: o.status.effective, listing: o.status.listing },
   usage: o.usage ? { typed: o.usage.typed, auto: o.usage.auto, lifetime: o.usage.lifetime, lastUsed: o.usage.lastUsed, verdict: o.usage.verdict, weekly: o.usage.weekly } : undefined,
   tokens: o.tokens, warnings: o.warnings.length, override: o.meta.skillOverride as string | undefined, purpose: purposeOf?.get(o.key), stage: stageOf?.get(o.key), version: o.version, hasKnowledge: !!knowledge.get(o), vi: o.kind === 'reference' ? o.description : viLine(knowledge.get(o)?.summary), paid: paidParts[(o.invocation ?? o.name).replace(/^\//, '')],
+  task: taskOf(o.invocation ?? o.name, o.description ?? ''),
   ref: o.kind === 'reference' ? { category: o.meta.category, label: o.meta.categoryLabel, status: o.meta.refStatus, install: o.meta.install, url: o.meta.url } : undefined,
 });
 
@@ -162,6 +182,16 @@ app.get('/api/find', async (c) => {
   const qv = await queryVector(q);
   const hits = searcher.find(q, { k: Number(c.req.query('k') ?? 20), pinned: pins, kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined }, qv);
   return c.json(hits.map((h) => ({ ...slim(h.item), sim: h.sim, rel: h.rel, why: h.why, alsoAt: h.alsoAt.length })));
+});
+
+// LIỆT KÊ ĐỦ: mọi món có chữ q trong tên/bộ/mô tả, gom theo VIỆC. Không top-k — đây là câu trả lời cho "toàn bộ X".
+app.get('/api/list', (c) => {
+  const q = c.req.query('q') ?? '';
+  const kind = c.req.query('kind');
+  if (!q.trim()) return c.json({ total: 0, groups: [] });
+  const rows = searcher.list(q, { kinds: kind ? (kind === 'skill' ? ['skill', 'command'] : [kind]) : undefined });
+  const groups = TASK_ORDER.map((id) => ({ ...taskInfo(id), items: rows.filter((r) => r.task === id).map((r) => ({ ...slim(r.item), inName: r.inName })) })).filter((g) => g.items.length);
+  return c.json({ total: rows.length, inName: rows.filter((r) => r.inName).length, groups });
 });
 
 // Cho hook: chỉ trả món THẬT SỰ gần (ngưỡng cao), tối đa 3, bỏ món đang tắt — im lặng là kết quả bình thường.
@@ -357,11 +387,10 @@ app.post('/bridge/event', async (c) => {
   return c.json({ ok: true });
 });
 const anyLive = () => [...chat.sessions.keys()].some(isLive);
-const anyBusy = () => [...chat.sessions.entries()].some(([sid, x]) => isLive(sid) && x.busy);
 app.get('/api/chat', (c) => {
   const since = Number(c.req.query('since') ?? 0);
   const t = targetSession();
-  return c.json({ items: chat.log.filter((m) => m.n > since), all: since === 0, statuses: chat.log.filter((m) => m.role === 'me').slice(-60).map((m) => ({ n: m.n, status: m.status, heldReason: m.heldReason })), connected: anyLive(), busy: anyBusy(), session: t && isLive(t) ? t : null });
+  return c.json({ items: chat.log.filter((m) => m.n > since), all: since === 0, statuses: chat.log.filter((m) => m.role === 'me').slice(-60).map((m) => ({ n: m.n, status: m.status, heldReason: m.heldReason })), connected: anyLive(), busy: !!(t && isLive(t) && chat.sessions.get(t)?.busy), session: t && isLive(t) ? t : null });
 });
 app.get('/api/chat/sessions', async (c) => {
   const t = targetSession(); const launched = launchedSession();
