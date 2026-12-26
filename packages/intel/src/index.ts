@@ -91,7 +91,7 @@ export class KnowledgeStore {
   file: string;
   map: Record<string, Knowledge>;
   constructor(file: string) { this.file = file; this.map = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}; }
-  get(o: Occurrence): Knowledge | undefined { const k = this.map[o.id]; return k && k.hash === o.contentHash ? k : undefined; }
+  get(o: Occurrence): Knowledge | undefined { const k = this.map[o.id]; return k && (k.hash ?? '') === (o.contentHash ?? '') ? k : undefined; } // món không có file (skill có sẵn, MCP claude.ai) không có contentHash: '' phải khớp undefined, không thì tóm tắt xong vẫn coi là thiếu (26/12)
   /** Gộp với bản trên đĩa trước khi ghi — hai tiến trình tóm song song không ghi đè mất kết quả của nhau. */
   save() {
     mkdirSync(dirname(this.file), { recursive: true });

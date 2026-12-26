@@ -1,0 +1,4 @@
+67 câu · hit@1 87% · hit@3 96% · hit@5 97% · MRR 0.91 · thấy trong 'món hợp' 97%
+      #4  điều khiển blender bằng claude  ⇒ top3: Blender MCP (addon), /claude-mem:build, /blender-car-film
+     #34 (ẩn) duyệt kế hoạch của agent trên giao diện có ghi chú  ⇒ top3: /improve-ui, /superpowers:executing-plans, /superpowers:subagent-driven-development
+      #7 (ẩn) tìm trong trí nhớ các phiên trước đã giải quyết việc này chưa  ⇒ top3: /session-reels, /search, /claude-mem:ccs-align

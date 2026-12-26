@@ -173,7 +173,10 @@ export class Searcher {
     for (const h of [...out]) {
       const base = `${h.item.kind === 'command' ? 'skill' : h.item.kind}:${(h.item.invocation ?? h.item.name).split(':').pop()!.replace(/^[/@]/, '').toLowerCase()}`;
       const first = seen.get(base);
-      if (first && h.item.kind !== 'plugin') { first.alsoAt.push(h.item, ...h.alsoAt); out.splice(out.indexOf(h), 1); }
+      // Trùng tên: bản ĐANG BẬT làm đại diện (26/12: example-skills đang tắt mà bản xlsx của nó che mất document-skills:xlsx đang bật).
+      if (first && h.item.kind !== 'plugin' && first.item.status.enabled === 'no' && h.item.status.enabled !== 'no') {
+        const at = out.indexOf(first); out[at] = { ...h, score: first.score, alsoAt: [first.item, ...first.alsoAt, ...h.alsoAt] }; out.splice(out.indexOf(h), 1); seen.set(base, out[at]);
+      } else if (first && h.item.kind !== 'plugin') { first.alsoAt.push(h.item, ...h.alsoAt); out.splice(out.indexOf(h), 1); }
       else seen.set(base, h);
     }
     // Plugin không chiếm chỗ của chính skill bên trong nó (trừ khi hỏi về plugin).
